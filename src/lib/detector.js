@@ -1,8 +1,9 @@
-﻿
+﻿import { hasNativeAI, nativeSession, pixelsToInput } from './nativeAI.js'
+import { letterbox } from './framePrep.js'
+
 const DEFAULT_IN = 640
 // One colour per model class (by class index), used for its on-screen boxes.
 const CLASS_PALETTE = ['#22D3EE', '#a78bfa', '#FF6B6B', '#34d399', '#fbbf24', '#f472b6', '#60a5fa', '#fb923c']
-const PAD_RGB = [114, 114, 114]
 
 let ortPromise = null
 /** Shared, cached onnxruntime-web module â€” reused by every local model
@@ -160,6 +161,19 @@ async function workerSession(w, modelUrl) {
 }
 
 function buildSession(ort, modelUrl, onProgress) {
+  // Desktop app: the native engine on the GPU (nativeAI.js); the page's own AI
+  // only if it can't be reached.
+  if (hasNativeAI()) {
+    onProgress && onProgress('Loading model (native GPU)…')
+    return nativeSession(new URL(modelUrl, location.href).href).catch((e) => {
+      console.warn('[ort] native AI engine could not load', modelUrl, '- using the page:', e?.message ?? e)
+      return buildPageSession(ort, modelUrl, onProgress)
+    })
+  }
+  return buildPageSession(ort, modelUrl, onProgress)
+}
+
+function buildPageSession(ort, modelUrl, onProgress) {
   const w = getWorker()
   if (!w) return buildSessionHere(ort, modelUrl, onProgress)
   onProgress && onProgress('Loading model…')
@@ -239,7 +253,11 @@ export async function createSession(ort, modelUrl, onProgress) {
  * model = replacing those two files; no code change needed.
  */
 export const DETECT_MODELS = [
-  { key: 'plastic', label: 'TACO groups', test: false }, // default: trained on TACO in Colab
+  // The default: YOLO11s trained on TACO in Colab, the one that found plastic on
+  // the drone feed reliably. plastic_v3 (YOLO26n, 8x smaller) missed plastic there
+  // and called a plain sheet of paper a "plastic bag" (2026-11-25).
+  { key: 'plastic', label: 'TACO groups', test: false },
+  { key: 'plastic_v3', label: 'Plastic v3', test: true }, // Ultralytics YOLO26n: bag, bottle, container (+ OTHERS), under test
   { key: 'plastic_detection', label: 'Plastic v2', test: true }, // single-class model, under test
 ]
 export const DEFAULT_DETECT_MODEL = 'plastic'
@@ -278,6 +296,9 @@ export async function createPlasticDetector(onProgress, key = getDetectModel()) 
     },
     meta: {
       key, names, targetIds: ids, recommendedConf: Number(meta.recommended_conf) || 0.5,
+      // Which classes may make the BOAT act (start its motor, use its scoop).
+      // Without it the names decide — see plasticClassIds() in boatTarget.js.
+      motorClassIds: Array.isArray(meta.motor_class_ids) ? meta.motor_class_ids.map(Number) : null,
       test: !!DETECT_MODELS.find((m) => m.key === key)?.test,
     },
   }
@@ -290,38 +311,19 @@ export async function createDetector(onProgress, modelUrl = '/models/plastic.onn
   const inputName = session.inputNames[0]
   const outputName = session.outputNames[0]
 
-  // reusable scratch canvas for letterboxing
-  const cv = document.createElement('canvas')
-  cv.width = inputSize
-  cv.height = inputSize
-  const cx = cv.getContext('2d', { willReadFrequently: true })
   const buf = new Float32Array(3 * inputSize * inputSize)
 
   /**
-   * Letterbox a CROP of `source` (pixel rect [cx1,cy1,cx2,cy2]) into the fixed
-   * input buffer. Returns the transform needed to map model-space boxes
-   * back to full-source pixel coords.
+   * Letterbox a CROP of `source` (pixel rect [cx1,cy1,cw,ch]) into the model's
+   * square, off the page's thread (framePrep.js). Returns the pixels and the
+   * transform needed to map model-space boxes back to full-source pixel coords.
    */
-  function preprocess(source, crop) {
-    const { cx1, cy1, cw, ch } = crop
-    const ratio = Math.min(inputSize / cw, inputSize / ch)
-    const nw = Math.round(cw * ratio)
-    const nh = Math.round(ch * ratio)
-    const padX = Math.floor((inputSize - nw) / 2)
-    const padY = Math.floor((inputSize - nh) / 2)
-    cx.fillStyle = `rgb(${PAD_RGB[0]},${PAD_RGB[1]},${PAD_RGB[2]})`
-    cx.fillRect(0, 0, inputSize, inputSize)
-    // 9-arg drawImage: crop [cx1,cy1,cw,ch] from source, scaled into the pad box.
-    cx.drawImage(source, cx1, cy1, cw, ch, padX, padY, nw, nh)
-    const { data } = cx.getImageData(0, 0, inputSize, inputSize)
-    const area = inputSize * inputSize
-    for (let i = 0; i < area; i++) {
-      buf[i] = data[i * 4] / 255 // R
-      buf[area + i] = data[i * 4 + 1] / 255 // G
-      buf[area * 2 + i] = data[i * 4 + 2] / 255 // B
-    }
-    return { ratio, padX, padY, cx1, cy1, cw, ch }
+  async function preprocess(source, crop) {
+    const { data, ratio, padX, padY } = await letterbox(source, crop, inputSize)
+    return { pixels: data, meta: { ratio, padX, padY, ...crop } }
   }
+
+  const naming = { names: classNames, colors: CLASS_PALETTE }
 
   function postprocess(data, dims, meta, confThr, iouThr) {
     const { ratio, padX, padY, cx1, cy1, cw, ch } = meta
@@ -368,9 +370,16 @@ export async function createDetector(onProgress, modelUrl = '/models/plastic.onn
       y2 = Math.max(cy1, Math.min(cy1 + ch, y2))
 
       if (x2 <= x1 || y2 <= y1) continue
-      boxes.push({ x1, y1, x2, y2, score, cls, label: classNames[cls] ?? `Class ${cls}`, color: CLASS_PALETTE[cls % CLASS_PALETTE.length] })
+      // Every class's score, not just the best: overlapping guesses and later
+      // frames vote on what the item is (bottle, bag, …) — see classVote().
+      let probs = null
+      if (nc > 1) {
+        probs = new Float32Array(nc)
+        for (let c = 0; c < nc; c++) probs[c] = isTransposed ? data[(4 + c) * n + i] : data[i * rows + 4 + c]
+      }
+      boxes.push({ x1, y1, x2, y2, score, cls, label: classNames[cls] ?? `Class ${cls}`, color: CLASS_PALETTE[cls % CLASS_PALETTE.length], probs, naming })
     }
-    return nms(boxes, iouThr)
+    return nms(boxes, iouThr).map(relabel)
   }
 
   /**
@@ -388,8 +397,8 @@ export async function createDetector(onProgress, modelUrl = '/models/plastic.onn
     const cy1 = Math.round(r.y1 * sh)
     const cw = Math.max(2, Math.round((r.x2 - r.x1) * sw))
     const ch = Math.max(2, Math.round((r.y2 - r.y1) * sh))
-    const meta = preprocess(source, { cx1, cy1, cw, ch })
-    const tensor = new ort.Tensor('float32', buf, [1, 3, inputSize, inputSize])
+    const { pixels, meta } = await preprocess(source, { cx1, cy1, cw, ch })
+    const tensor = pixelsToInput(ort, session, pixels, inputSize, buf)
     const result = await session.run({ [inputName]: tensor })
     const out = result[outputName]
     // getData() downloads from the GPU on WebGPU; on WASM it returns .data.
@@ -465,18 +474,39 @@ function nms(boxes, iouThr) {
   const removed = new Array(boxes.length).fill(false)
   for (let i = 0; i < boxes.length; i++) {
     if (removed[i]) continue
-    keep.push(boxes[i])
+    let b = boxes[i]
     for (let j = i + 1; j < boxes.length; j++) {
       // Standard NMS: use the provided IOU threshold
-      if (!removed[j] && iou(boxes[i], boxes[j]) > iouThr) removed[j] = true
+      if (removed[j]) continue
+      const v = iou(b, boxes[j])
+      if (v > iouThr) {
+        removed[j] = true
+        // The overlapping guesses about the same item also vote on its class.
+        const pj = boxes[j].probs
+        if (b.probs && pj && pj.length === b.probs.length) {
+          if (b === boxes[i]) b = { ...b, probs: Float32Array.from(b.probs) }
+          for (let c = 0; c < pj.length; c++) b.probs[c] += pj[c] * v
+        }
+      }
     }
+    keep.push(b)
   }
   return keep
 }
 
+/** The class with the most evidence in b.probs (label and colour to match). */
+export function relabel(b) {
+  if (!b.probs || !b.naming) return b
+  let cls = 0
+  for (let c = 1; c < b.probs.length; c++) if (b.probs[c] > b.probs[cls]) cls = c
+  if (cls === b.cls) return b
+  const { names, colors } = b.naming
+  return { ...b, cls, label: names[cls] ?? `Class ${cls}`, color: colors[cls % colors.length] }
+}
+
 /** Merge box lists from multiple passes (full-frame + tiles) and dedupe by NMS. */
 export function mergeBoxes(lists, iouThr = 0.4) {
-  return nms(lists.flat(), iouThr)
+  return nms(lists.flat(), iouThr).map(relabel)
 }
 
 /**
