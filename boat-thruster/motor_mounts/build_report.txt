@@ -1,0 +1,8 @@
+motor_pod: 3075 triangles, non-manifold edges 0, 37.4 cm3 (~47 g PETG solid), 58.0 x 30.0 x 60.0 mm
+A_clamp_bracket: 439 triangles, non-manifold edges 0, 89.9 cm3 (~114 g PETG solid), 91.0 x 50.0 x 120.0 mm
+A_clamp_pad: 346 triangles, non-manifold edges 0, 3.9 cm3 (~5 g PETG solid), 5.0 x 32.0 x 32.0 mm
+A_leg_top: 967 triangles, non-manifold edges 0, 28.1 cm3 (~36 g PETG solid), 28.0 x 28.0 x 75.0 mm
+B_sleeve: 940 triangles, non-manifold edges 0, 44.8 cm3 (~57 g PETG solid), 35.0 x 50.0 x 88.0 mm
+B_backplate: 272 triangles, non-manifold edges 0, 17.2 cm3 (~22 g PETG solid), 4.0 x 50.0 x 88.0 mm
+B_depth_collar: 536 triangles, non-manifold edges 0, 8.0 cm3 (~10 g PETG solid), 34.0 x 43.0 x 16.0 mm
+tube A: 20 mm OD, cut to 114 mm.  tube B: 20 mm OD, cut to 200 mm (trim after setting depth)

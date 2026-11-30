@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- VARUNA Boat Link 4.0 (2026-12-02): the boat phone on the Pixhawk's USB (OTG) gives it
+     GPS, relays its MAVLink to the laptop (TCP 5760) and streams the camera (8080). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />

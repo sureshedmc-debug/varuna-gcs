@@ -5,18 +5,23 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 
-/** The little MAVLink this app needs: whole-frame splitting, a GPS_INPUT encoder,
- *  and reading a few fields for the status screen. Pure Java (unit-tested on the PC). */
+/** The little MAVLink this app needs: whole-frame splitting, GPS_INPUT, the RC override
+ *  release, SET_MESSAGE_INTERVAL / DO_SET_MODE, and reading a few fields for the screen. */
 final class Mav {
     private Mav() {}
 
-    static final int GPS_INPUT_ID = 232;
-    static final int GPS_INPUT_CRC_EXTRA = 151;
-
+    static final int GPS_INPUT_ID = 232, GPS_INPUT_CRC_EXTRA = 151;
     // GPS_INPUT ignore_flags
-    static final int IGNORE_ALT = 1, IGNORE_HDOP = 2, IGNORE_VDOP = 4, IGNORE_VEL_HORIZ = 8,
-            IGNORE_VEL_VERT = 16, IGNORE_SPEED_ACCURACY = 32, IGNORE_HORIZONTAL_ACCURACY = 64,
+    static final int IGNORE_ALT = 1, IGNORE_VEL_HORIZ = 8, IGNORE_VEL_VERT = 16, IGNORE_SPEED_ACCURACY = 32,
             IGNORE_VERTICAL_ACCURACY = 128;
+
+    static final int COMMAND_LONG_ID = 76, COMMAND_LONG_CRC_EXTRA = 152;
+    static final int MAV_CMD_DO_SET_MODE = 176, MAV_CMD_SET_MESSAGE_INTERVAL = 511;
+    static final int ROVER_HOLD = 4;
+
+    static final int RC_OVERRIDE_ID = 70, RC_OVERRIDE_CRC_EXTRA = 124;
+    static final int RC_CHANNELS_ID = 65;
+    static final int RC_IGNORE = 65535, RC_RELEASE = 0;
 
     static int crcAccumulate(int b, int crc) {
         int tmp = (b ^ crc) & 0xff;
@@ -76,62 +81,13 @@ final class Mav {
         return b.array();
     }
 
-    static final int ATTITUDE_ID = 30;
-    static final int ATTITUDE_CRC_EXTRA = 39;
-
-    /** ATTITUDE payload (28 bytes): time_boot_ms, roll, pitch, yaw (rad), and their rates (rad/s). */
-    static byte[] attitudePayload(long timeBootMs, float roll, float pitch, float yaw,
-                                  float rollSpeed, float pitchSpeed, float yawSpeed) {
-        ByteBuffer b = ByteBuffer.allocate(28).order(ByteOrder.LITTLE_ENDIAN);
-        b.putInt((int) timeBootMs);
-        b.putFloat(roll);
-        b.putFloat(pitch);
-        b.putFloat(yaw);
-        b.putFloat(rollSpeed);
-        b.putFloat(pitchSpeed);
-        b.putFloat(yawSpeed);
-        return b.array();
-    }
-
-    static final int COMMAND_LONG_ID = 76;
-    static final int COMMAND_LONG_CRC_EXTRA = 152;
-    static final int MAV_CMD_DO_SET_MODE = 176;
-    static final int MAV_CMD_DO_SET_SERVO = 183;
-    static final int PARAM_SET_ID = 23, PARAM_SET_CRC_EXTRA = 168, PARAM_VALUE_ID = 22;
-
-    /** PARAM_SET payload in wire order: value, target system / component, 16-char name, type (9 = float). */
-    static byte[] paramSetPayload(int targetSys, int targetComp, String name, float value) {
-        ByteBuffer b = ByteBuffer.allocate(23).order(ByteOrder.LITTLE_ENDIAN);
-        b.putFloat(value);
-        b.put((byte) targetSys);
-        b.put((byte) targetComp);
-        byte[] n = name.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
-        for (int i = 0; i < 16; i++) b.put(i < n.length ? n[i] : 0);
-        b.put((byte) 9);
-        return b.array();
-    }
-    static final int ROVER_HOLD = 4;
-    static final int ROVER_MANUAL = 0;
-
-    // RC_CHANNELS_OVERRIDE (70): how the laptop drives the brain in MANUAL; the AI captain does the same.
-    static final int RC_OVERRIDE_ID = 70;
-    static final int RC_OVERRIDE_CRC_EXTRA = 124;
-    static final int RC_IGNORE = 65535, RC_RELEASE = 0;
-
-    /** chan1..chan8 (µs; 65535 = leave as it is, 0 = back to the receiver), then target system / component. */
+    /** RC_CHANNELS_OVERRIDE: chan1..chan8 (us; 65535 = leave it, 0 = back to the receiver), target. */
     static byte[] rcOverridePayload(int targetSys, int targetComp, int... ch) {
         ByteBuffer b = ByteBuffer.allocate(18).order(ByteOrder.LITTLE_ENDIAN);
         for (int i = 0; i < 8; i++) b.putShort((short) (i < ch.length ? ch[i] : RC_IGNORE));
         b.put((byte) targetSys);
         b.put((byte) targetComp);
         return b.array();
-    }
-
-    /** The brain's "laptop stick" scale (brain.cpp laptop_norm): 1500 = centre, ±30 µs dead band, ±370 µs full. */
-    static int stickUs(float v) {
-        v = Math.max(-1f, Math.min(1f, v));
-        if (Math.abs(v) < 0.01f) return 1500;
-        return Math.round(1500 + Math.signum(v) * (30 + Math.abs(v) * 370));
     }
 
     /** COMMAND_LONG payload in wire order: 7 floats, command, target system / component, confirmation. */
@@ -165,7 +121,7 @@ final class Mav {
         int start = v2 ? 10 : 6;
         int len = f[1] & 0xff;
         byte[] p = new byte[Math.max(want, len)];
-        System.arraycopy(f, start, p, 0, len);
+        System.arraycopy(f, start, p, 0, Math.min(len, f.length - start));
         return ByteBuffer.wrap(p).order(ByteOrder.LITTLE_ENDIAN);
     }
 
@@ -243,7 +199,6 @@ final class Mav {
             case 5: return "LOITER";
             case 6: return "FOLLOW";
             case 7: return "SIMPLE";
-            case 8: return "DOCK";
             case 9: return "CIRCLE";
             case 10: return "AUTO";
             case 11: return "RTL";

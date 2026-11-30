@@ -1,0 +1,4 @@
+jet_holder_pipe20: 7689 triangles, non-manifold edges 0, 101.8 cm3 (~129 g PETG solid), 111.5 x 75.0 x 82.5 mm
+jet_holder_pipe25: 7681 triangles, non-manifold edges 0, 104.6 cm3 (~133 g PETG solid), 111.5 x 75.0 x 82.5 mm
+jet_nozzle_simple: 2606 triangles, non-manifold edges 0, 32.5 cm3 (~41 g PETG solid), 39.0 x 75.0 x 75.0 mm
+pipe length: 168 mm

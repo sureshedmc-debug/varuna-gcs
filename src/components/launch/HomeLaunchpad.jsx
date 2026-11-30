@@ -1,7 +1,7 @@
 // Top of the Home tab: a full-width hero playing the VARUNA ecosystem, with
 // the account buttons and Direct Mission Plan floating on it, then the
 // drone/boat status cards.
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import './launch.css'
 import { useUser, displayName } from '../../lib/auth'
 import { useLivePlan } from '../../lib/liveMissionPlan'
@@ -13,7 +13,13 @@ import { UserIcon, RouteIcon, ChevronRight } from './icons'
 // The ecosystem in daylight, rendered from the intro's own 3D scene (its
 // lighter 'day' mood): the drone scouts and tags plastic, the boat belts it
 // aboard. A seamless 16 s loop; a still frame when motion is reduced.
+//
+// Full HD (1920x1080 H.264, ~16 Mbit/s), down-scaled from the 4K render: the
+// hero is never wider than ~1920 screen pixels, and a 4K stream made the
+// laptop's graphics decode four times the pixels for nothing (2026-12-02).
+// It only plays while the hero is on screen and the window is visible.
 function EcosystemLoop() {
+  const ref = useRef(null)
   const [still] = useState(() => {
     try {
       return window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -21,12 +27,35 @@ function EcosystemLoop() {
       return false
     }
   })
+
+  useEffect(() => {
+    const v = ref.current
+    if (!v) return undefined
+    let onScreen = true
+    const sync = () => {
+      if (onScreen && document.visibilityState === 'visible') {
+        if (v.paused) v.play().catch(() => {})
+      } else if (!v.paused) v.pause()
+    }
+    let io = null
+    if (typeof IntersectionObserver === 'function') {
+      io = new IntersectionObserver(([e]) => {
+        onScreen = e.isIntersecting
+        sync()
+      }, { threshold: 0.05 })
+      io.observe(v)
+    }
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      io?.disconnect()
+      document.removeEventListener('visibilitychange', sync)
+    }
+  }, [still])
+
   if (still) return <img className="vl-hero-video" src="/ecosystem-day-poster.jpg" alt="" aria-hidden="true" />
   return (
-    <video className="vl-hero-video" autoPlay muted loop playsInline preload="auto" poster="/ecosystem-day-poster.jpg" aria-hidden="true">
-      <source src="/ecosystem-day.mp4" type="video/mp4" />
-      <source src="/ecosystem-day.webm" type="video/webm" />
-    </video>
+    <video ref={ref} className="vl-hero-video" src="/ecosystem-day.mp4" autoPlay muted loop playsInline preload="auto"
+      poster="/ecosystem-day-poster.jpg" disablePictureInPicture aria-hidden="true" />
   )
 }
 
@@ -101,7 +130,9 @@ function BoatReadiness() {
     tone = !boat.fcConnected || (batt != null && batt < 30) ? 'warn' : 'ok'
     title = !boat.fcConnected ? 'Boat found, not ready' : tone === 'ok' ? 'Boat ready' : 'Boat battery is low'
     text = !boat.fcConnected
-      ? 'Nirmal Dhara Jalyan is on, but its flight controller is not answering yet.'
+      ? (t.hub
+        ? 'The boat hub is on, but the Pixhawk is not answering yet (boat phone on, plugged into the Pixhawk, on Tailscale?).'
+        : 'Nirmal Dhara Jalyan is on, but its flight controller is not answering yet.')
       : batt == null ? 'Nirmal Dhara Jalyan is connected.' : tone === 'ok' ? `Nirmal Dhara Jalyan is connected. Battery ${batt}%.` : `Battery ${batt}%. Charge Nirmal Dhara Jalyan before you go.`
   } else if (boat?.reachable === false) {
     tone = 'warn'

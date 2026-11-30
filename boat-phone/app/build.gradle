@@ -1,7 +1,9 @@
-// VARUNA Boat Link: the phone on the boat. Pixhawk over USB OTG <-> Wi-Fi
-// (TCP 5760, like the old ESP32 bridge), the phone's GPS into the Pixhawk
-// (GPS_INPUT), and the phone's camera as MJPEG on port 8080. 2.4.0: the trained AI
-// captain (assets/captain.bin, copied from boat-r4/ai/out at every build), watch only or full control.
+// VARUNA Boat Link 4.0 (2026-12-02): the boat phone sits on the Pixhawk's USB (OTG).
+// It feeds the Pixhawk the phone's GPS (GPS_INPUT), relays the Pixhawk's MAVLink to
+// the laptop's boat hub (TCP 5760) and sends the camera (MJPEG, port 8080). No ESP32.
+// Boat Link 5.0 (2026-12-11): the AI captain + the plastic detector run ON THE PHONE
+// (BoatBrain, Captain, Detector; assets/*.bin + floating.onnx), so the boat collects with
+// the laptop and the app off. onnxruntime-android runs the detector.
 // Build: gradlew assembleDebug  ->  app/build/outputs/apk/debug/app-debug.apk
 plugins {
     id 'com.android.application'
@@ -15,8 +17,11 @@ android {
         applicationId 'ai.varuna.boatlink'
         minSdk 24
         targetSdk 34
-        versionCode 8
-        versionName '2.5.0'
+        versionCode 12
+        versionName '5.0.0'
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
     }
 
     buildTypes {
@@ -29,16 +34,12 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    androidResources {
+        noCompress 'onnx', 'bin'
+    }
 }
 
-// The newest exported captain (boat-r4/ai/export.py -> out/captain.bin) goes into the app at every build.
-// The pool captain (export.py runs_pool/best.pt --name captain_pool) goes in too when there is one.
-def captainBin = file("../../boat-r4/ai/out/captain.bin")
-def poolBin = file("../../boat-r4/ai/out/captain_pool.bin")
-tasks.register('copyCaptain', Copy) {
-    from(captainBin)
-    if (poolBin.exists()) from(poolBin)
-    into("src/main/assets")
-    onlyIf { captainBin.exists() }
+dependencies {
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'
 }
-preBuild.dependsOn('copyCaptain')

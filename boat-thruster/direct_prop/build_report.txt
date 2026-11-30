@@ -1,0 +1,4 @@
+direct_prop_M5_RH: 22886 triangles, non-manifold edges 0, 7.8 cm3 (~10 g PETG solid), 7.0 x 62.0 x 62.0 mm, hole 5.2 mm
+direct_prop_M5_LH: 22886 triangles, non-manifold edges 0, 7.8 cm3 (~10 g PETG solid), 7.0 x 62.0 x 62.0 mm, hole 5.2 mm
+direct_prop_3mm_RH: 22563 triangles, non-manifold edges 0, 8.8 cm3 (~11 g PETG solid), 10.0 x 62.0 x 62.0 mm, hole 3.1 mm
+direct_prop_3mm_LH: 22563 triangles, non-manifold edges 0, 8.8 cm3 (~11 g PETG solid), 10.0 x 62.0 x 62.0 mm, hole 3.1 mm

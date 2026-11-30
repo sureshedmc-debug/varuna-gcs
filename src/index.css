@@ -436,6 +436,9 @@ body::after {
   animation: scanline 20s linear infinite;
   pointer-events: none;
   z-index: 9999;
+  /* off: a 5%-opacity line on a full-screen top layer kept the GPU recompositing the map and
+     3D scenes at 60 fps all the time - a big part of the desktop app's lag, for an almost invisible effect */
+  display: none;
 }
 
 /* Dark theme scanline — only for true dark, not green */

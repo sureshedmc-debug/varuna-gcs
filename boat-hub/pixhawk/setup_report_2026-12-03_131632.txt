@@ -1,0 +1,1 @@
+Cannot open COM7: could not open port 'COM7': PermissionError(13, 'Access is denied.', None, 5). Close Mission Planner if it is using the port.

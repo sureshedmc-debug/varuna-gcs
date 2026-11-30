@@ -55,12 +55,23 @@ function boatUrl(path) {
 const req = (path, opts) => requestUrl(boatUrl(path), opts)
 const post = (path, body, timeout) => req(path, { method: 'POST', body, timeout })
 
+// Since 2026-12-01 the boat link can be the boat hub on this laptop (boat-hub/,
+// replies carry `hub: true`): the boat has no brain, and the AI captain runs in
+// this app (lib/laptopCaptain.js). The Boat tab's and the assistant's drive
+// commands below then start / stop that captain instead of calling the old boat.
+let hubMode = false
+export const isBoatHub = () => hubMode
+function noteHub(r) {
+  if (r && typeof r === 'object' && !r._httpError && r.vehicle === 'boat') hubMode = r.hub === true
+  return r
+}
+
 export const boatApi = {
-  ping: () => req('/api/ping', { timeout: 8000 }),
+  ping: () => req('/api/ping', { timeout: 8000 }).then(noteHub),
   health: () => req('/api/health'),
   info: () => req('/api/boat/info'),
   piMetrics: () => req('/api/system/pi'),
-  telemetry: () => req('/api/telemetry'),
+  telemetry: () => req('/api/telemetry').then(noteHub),
   track: (limit = 300) => req(`/api/telemetry/history?limit=${limit}`),
 
   // Boat control. The backend answers {success, message}; a rejected command
@@ -77,9 +88,22 @@ export const boatApi = {
   // with no planned mission (boat-pi/live_collect.py).
   liveStatus: () => req('/api/live/status', { timeout: 10000 }),
   // Boat Ops (boat_extras.py): phone GPS + Pixhawk, banners, automatic scoop, event log
+  // The boat hub (boat-hub/boat_hub.py): the Pixhawk's MAVLink through the boat phone (TCP 5760) + its camera.
+  trainerStatus: () => req('/api/trainer/status', { timeout: 5000 }),
+  trainerStop: () => post('/api/trainer/stop', undefined, 5000),
+  trainerSettings: () => req('/api/trainer/settings', { timeout: 5000 }),
+  setTrainerSettings: (patch) => post('/api/trainer/settings', patch, 8000),
+  // The pool captain learns the boat (boat-hub/pool_pilot.py): learn while you drive, then train.
+  captainLearnStatus: () => req('/api/captain/learn', { timeout: 5000 }),
+  captainLearn: (on) => post('/api/captain/learn', { on }, 8000),
+  captainSeen: (items) => post('/api/captain/seen', { items }, 5000),
+  captainTrain: () => post('/api/captain/train', {}, 120000),
+  captainForget: () => post('/api/captain/forget', {}, 8000),
   opsStatus: () => req('/api/ops/status', { timeout: 5000 }),
   opsSettings: (patch) => post('/api/ops/settings', patch, 10000),
   opsScoop: (action) => post('/api/ops/scoop', { action }, 10000),
+  // The camera saw plastic come into the scoop: the Pixhawk lifts it (Auto scoop ON).
+  scoopAuto: (label) => post('/api/scoop/auto', { label }, 5000),
   opsMotor: (action) => post('/api/ops/motor', { action }, 10000),
   opsAlert: (action) => post('/api/ops/alert', { action }, 10000),
   // The AI captain on the boat phone: the laptop can only STOP it (full control is switched on at the phone).
@@ -120,6 +144,15 @@ export const boatApi = {
   missionPause: () => post('/api/mission/pause', undefined, 15000),
   missionClear: () => post('/api/mission/clear', undefined, 10000),
   missionStatus: () => req('/api/mission/status'),
+
+  // Mission tab -> Boat: a planned mission in YOUR order (like Mission Planner), driven
+  // by the Pixhawk in AUTO. Upload reads it back from the Pixhawk to check it.
+  planStatus: () => req('/api/plan/status', { timeout: 5000 }),
+  planUpload: (name, waypoints, options) => post('/api/plan/upload', { name, waypoints, options }, 60000),
+  planStart: (fromWp) => post('/api/plan/start', fromWp ? { from_wp: fromWp } : {}, 20000),
+  planPause: () => post('/api/plan/pause', undefined, 15000),
+  planRtl: () => post('/api/plan/rtl', undefined, 15000),
+  planRead: () => req('/api/plan/read', { timeout: 45000 }),
   missionList: () => req('/api/mission/list'),
 
   // Boat camera. The AI runs in this app; the boat decides what to do with it.
@@ -154,6 +187,37 @@ export const boatApi = {
   simDetections: (frameTime) => req(`/api/sim/detections?frame_time=${frameTime}`, { timeout: 3000 }),
   simDuck: (aheadM = 9) => post(`/api/sim/duck?ahead_m=${aheadM}`, undefined, 5000),
 }
+
+// With the boat hub (Pixhawk boat, 2026-12-02): in the pool the app's own camera
+// captain drives (RC override through the hub); outdoors the hub hands the drone's
+// GPS finds to the Pixhawk as an AUTO mission. Start asks the hub which one; every
+// stop stops BOTH (the captain here at once, then the hub puts the Pixhawk in HOLD).
+// Loaded on first use (laptopCaptain imports this file, so not at the top).
+const captain = () => import('../lib/laptopCaptain')
+function viaCaptain(name, fn) {
+  const orig = boatApi[name]
+  boatApi[name] = (...args) => (hubMode ? fn(orig, ...args) : orig(...args))
+}
+async function stopBoth(orig, why, opts, ...args) {
+  try {
+    ;(await captain()).stopCaptain(why, opts)
+  } catch {
+    /* the hub stop below still runs */
+  }
+  return orig(...args)
+}
+viaCaptain('liveStart', async (orig, ...args) => {
+  const r = await orig(...args)
+  if (r?.use_captain) return (await captain()).startCaptain()
+  return r
+})
+viaCaptain('livePause', (orig) => stopBoth(orig, 'Pause pressed', { paused: true }))
+viaCaptain('hold', (orig) => stopBoth(orig, 'Stop pressed'))
+viaCaptain('brake', (orig) => stopBoth(orig, 'Brake pressed'))
+viaCaptain('emergencyStop', (orig) => stopBoth(orig, 'Emergency stop'))
+viaCaptain('opsCaptainStop', (orig) => stopBoth(orig, 'Stop captain pressed'))
+viaCaptain('liveStop', (orig, rtl) => stopBoth(orig, rtl ? 'Home pressed' : 'Stop pressed', undefined, rtl))
+viaCaptain('rtl', (orig) => stopBoth(orig, 'Home pressed'))
 
 /** URLs the browser loads directly (stream, photos). */
 export const boatUrls = {
@@ -198,7 +262,7 @@ export async function testBoatConnection(base) {
         ok: false,
         ms: r.ms,
         title: 'That address is not the boat',
-        detail: 'A VARUNA backend answered, but it is not the boat backend (it may be the drone\'s Pi). Enter the boat program\'s address (http://127.0.0.1:8001 when Start VARUNA Boat runs on this PC).',
+        detail: 'A VARUNA backend answered, but it is not the boat backend (it may be the drone\'s Pi). Enter the boat program\'s address (use the "Boat on this computer" button when Start VARUNA Boat runs on this PC).',
       }
     }
   } catch {

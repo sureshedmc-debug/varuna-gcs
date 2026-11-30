@@ -47,3 +47,11 @@ owner: plastic bag, plastic bottle, plastic container (+ OTHERS, never
 reported). TEST ONLY: selectable on the Live view (gear -> Model), not the
 default: on the drone feed it missed plastic and marked plain areas as a
 plastic bag, where plastic.onnx did not. Not covered by the notices above.
+
+floating.onnx (+ floating.json)
+-------------------------------
+Custom-trained model (Ultralytics YOLO11n, 640x640) trained by the project
+owner in Colab (training/train_floating_bottles.ipynb) on the Floating Marine
+Litter dataset, SEANOE, https://www.seanoe.org/data/00950/106148/
+License of the data: CC BY 4.0. Used by the boat camera (Boat tab) by default;
+also selectable on the Live view (gear -> Model) as a test option.

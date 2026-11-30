@@ -1,0 +1,3 @@
+motor_holder_pipe20: 3045 triangles, non-manifold edges 0, 38.1 cm3 (~48 g PETG solid), 58.0 x 30.0 x 60.0 mm
+motor_holder_pipe25: 3080 triangles, non-manifold edges 0, 40.9 cm3 (~52 g PETG solid), 58.0 x 33.5 x 60.0 mm
+pipe length: 168 mm (top at the hinge pin, bottom fully in the socket)

@@ -78,7 +78,7 @@ function Viewer({ items, index, onIndex, onClose }) {
       <motion.div key={index} className="vs-modal-in" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.45, ease: EASE }}>
         {it.type === 'img'
           ? <img src={M(`${it.src}.jpg`)} alt={it.title} />
-          : <video src={M(`${it.src}.mp4`)} poster={M(`${it.poster}.jpg`)} controls autoPlay playsInline muted={!it.sound} loop={!it.sound} />}
+          : <video src={M(`${it.src}.mp4`)} poster={M(`${it.poster}.jpg`)} controls autoPlay playsInline muted={!it.sound} loop={it.loop || !it.sound} />}
         <div className="vs-modal-cap"><b>{it.title}</b>{it.sub}</div>
       </motion.div>
     </motion.div>
@@ -112,7 +112,8 @@ function Laurel({ flip }) {
   )
 }
 
-const FILM = [{ type: 'video', src: 'film', poster: 'p-poster', title: 'VARUNA AI — the film', sub: 'The drone and the boat, start to finish', sound: true }]
+// The film plays with sound and loops forever (it never stops on its last frame).
+const FILM = [{ type: 'video', src: 'film', poster: 'film', title: 'VARUNA AI — the film', sub: 'The drone and the boat on a night test at the pool', sound: true, loop: true }]
 
 export default function Explore() {
   const active = useActiveSection(SECTIONS)
@@ -167,7 +168,7 @@ export default function Explore() {
           <motion.div className="vs-hero-foot" {...rise(4)}>
             <button type="button" className="vs-play" onClick={() => setView({ items: FILM, index: 0 })}>
               <i><Icon name="play" size={22} /></i>
-              <span><b>Watch the film</b><small>56 seconds · sound on</small></span>
+              <span><b>Watch the film</b><small>44 seconds · sound on · loops</small></span>
             </button>
             <button type="button" className="vs-play vs-try-pill" onClick={() => navigate('/try')}>
               <i><Icon name="compass" size={22} /></i>
@@ -440,7 +441,7 @@ export default function Explore() {
             onClick={() => setView({ items: FILM, index: 0 })} aria-label="Play the VARUNA AI film">
             <img src={M('p-poster.jpg')} alt="" loading="lazy" />
             <span className="vs-film-play"><i><Icon name="play" size={34} /></i></span>
-            <span className="vs-film-cap" style={{ textAlign: 'left' }}><b>Watch the film</b><span>VARUNA AI · AI drone + robot boat cleaning our rivers</span></span>
+            <span className="vs-film-cap" style={{ textAlign: 'left' }}><b>Watch the film</b><span>VARUNA AI · AI drone + AI boat cleaning our rivers</span></span>
           </Reveal>
         </div>
       </section>

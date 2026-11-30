@@ -325,8 +325,9 @@ export function makeRiver({ scene, camera, WATER_Y, W, H, getPr, mood = 'night',
     : { horizon: 0x0b1626, zenith: 0x010204, water: 0x040a10, bank: 0x0a0d0b, tree: 0x050806, reed: 0x15200f, pad: 0x1c3a1f, ridge: 0x050a12 }
   const horizon = new THREE.Color(PAL.horizon)
   const zenith = new THREE.Color(PAL.zenith)
-  // The mirror is blurred by ripples anyway: half-res, no MSAA keeps it cheap.
-  const RT_SCALE = 0.5
+  // The mirror is blurred by ripples anyway: 0.4x res (0.5 before 2026-12-02;
+  // 36% fewer pixels, no visible change), no MSAA keeps it cheap.
+  const RT_SCALE = 0.4
   const rtSize = (w, h) => [Math.max(64, Math.round(w * getPr() * RT_SCALE)), Math.max(64, Math.round(h * getPr() * RT_SCALE))]
   const normalTex = makeNormalTex()
   const dot = softDot()
@@ -376,6 +377,13 @@ export function makeRiver({ scene, camera, WATER_Y, W, H, getPr, mood = 'night',
   water.rotation.x = -Math.PI / 2
   water.position.set(0, WATER_Y, -150)
   water.camera.layers.set(0) // mirror ignores the surface-decal layer
+  // The mirror is drawn by renderMirror() just BEFORE the main render, not from
+  // inside it (the Reflector's own onBeforeRender). Nested inside, three.js gives
+  // the mirror pass its own light state, so every material re-checked its shader
+  // program and re-sent its lights twice a frame: measured on the Iris Xe
+  // (2026-12-02) 9.4 ms -> 7.3 ms a frame median, 15.4 -> 10 ms at the 90th.
+  const drawMirror = water.onBeforeRender
+  water.onBeforeRender = () => {}
   scene.add(water)
   const U = water.material.uniforms
 
@@ -743,6 +751,10 @@ export function makeRiver({ scene, camera, WATER_Y, W, H, getPr, mood = 'night',
         pads.setMatrixAt(i, m4)
       }
       pads.instanceMatrix.needsUpdate = true
+    },
+    /** Draw the water's reflection for this frame; call right before rendering the scene. */
+    renderMirror(r, cam) {
+      if (water.visible) drawMirror.call(water, r, scene, cam)
     },
     resize(w, h) {
       water.getRenderTarget().setSize(...rtSize(w, h))

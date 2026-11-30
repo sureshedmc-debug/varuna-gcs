@@ -166,7 +166,10 @@ const NO_SYSTEM = { telemetry: { data: null }, simulated: false }
 // overlay their own bottom panel (e.g. the Live tab's flight commands).
 // demo: the website's public "Try the AI" page — webcam only, nothing saved,
 // no location asked for. background: the off-screen detector (BackgroundDetect).
-export default function WebcamDetect({ confThr = 0.15, defaultSource: sourceProp = 'webcam', autoStart: autoProp = false, onCount, controlsLift = 0, demo = false, background = false }) {
+export default function WebcamDetect({ confThr = 0.15, defaultSource: sourceProp = 'webcam', autoStart: autoProp = false, onCount, controlsLift = 0, demo = false, background = false, cover = false }) {
+  // Live can change framing without restarting the active camera or detection loop.
+  const coverRef = useRef(cover)
+  coverRef.current = cover
   // On the website the webcam comes first and starts on a click, so a visitor
   // is never asked for their camera before they choose to try it.
   const webcamFirst = demo || (WEB_SITE && sourceProp === 'auto' && !background)
@@ -671,7 +674,7 @@ export default function WebcamDetect({ confThr = 0.15, defaultSource: sourceProp
     ctx.clearRect(0,0,cw,ch)
     const [vw,vh]=srcSize(el)
     if(vw&&vh){
-      const scale=Math.min(cw/vw,ch/vh), dw=vw*scale, dh=vh*scale, ox=(cw-dw)/2, oy=(ch-dh)/2
+      const scale=(coverRef.current ? Math.max : Math.min)(cw/vw,ch/vh), dw=vw*scale, dh=vh*scale, ox=(cw-dw)/2, oy=(ch-dh)/2
       ctx.drawImage(el,ox,oy,dw,dh)
       xformRef.current={ox,oy,dw,dh,vw,vh}
       if(longRangeRef.current&&activeTileRef.current&&runningRef.current){

@@ -32,6 +32,8 @@ const BoatVisionScreen = lazy(() => import('./screens/BoatVisionScreen'))
 const DataScreen = lazy(() => import('./screens/DataScreen'))
 // The Boat tab (drone -> boat collection: live camera, matching, messages).
 const BoatOpsScreen = lazy(() => import('./screens/BoatOpsScreen'))
+// Water Quality: the turbidity probe on the boat's Pixhawk, live + stored.
+const WaterQualityScreen = lazy(() => import('./screens/WaterQualityScreen'))
 
 // The public website (Vercel, `vite build --mode site`) wraps the app in a
 // landing page, Explore Varuna and a sign-in gate. Other builds never load it.
@@ -44,6 +46,7 @@ const SCREENS = {
   mission: MissionScreen,
   boat: BoatOpsScreen,
   vision: BoatVisionScreen,
+  water: WaterQualityScreen,
   detections: DetectionsScreen,
   replay: ReplayScreen,
   data: DataScreen,
@@ -51,7 +54,7 @@ const SCREENS = {
 }
 // Old tab names (the former Boat, Collect, Boat Ops and Water Lab tabs) still
 // arrive from links and the assistant: send them somewhere that exists.
-const TAB_ALIAS = { collect: 'boat', ops: 'boat', water: 'home' }
+const TAB_ALIAS = { collect: 'boat', ops: 'boat' }
 const tabFor = (t) => TAB_ALIAS[t] || (SCREENS[t] ? t : 'home')
 // Live drone / boat telemetry (flight mode, link, warnings, boat pop-ups) shows
 // only where the operator flies and drives: the Live and Boat tabs.

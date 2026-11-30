@@ -258,10 +258,17 @@ export default function VarunaBot({ state = 'idle', gesture = null, levelRef, si
     let yaw = 0, pitch = 0, roll = 0, lean = 0
     let happyMix = 0
     let last = performance.now()
+    let drawnAt = 0
     let raf = 0
     const loop = (now) => {
       raf = requestAnimationFrame(loop)
       if (!visible || document.hidden) { last = now; return }
+      // Just floating: 30 frames a second is plenty and halves its cost (it was
+      // ~8% of the page's time). Full speed while it talks, listens, gestures
+      // or follows the pointer.
+      const busy = stateRef.current === 'speaking' || stateRef.current === 'listening' || gestureRef.current || now - pointer.last < 1500
+      if (!busy && now - drawnAt < 30) return
+      drawnAt = now
       const dt = Math.min(0.05, (now - last) / 1000)
       last = now
       const t = now / 1000

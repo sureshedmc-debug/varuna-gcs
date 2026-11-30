@@ -1,0 +1,39 @@
+{
+  "phone_url": "http://boat-phone:8080",
+  "video_mode": "pull",
+  "mav": "",
+  "boat_mode": "pool",
+  "steer_reverse": false,
+  "throttle_reverse": false,
+  "scoop_up_us": 1000,
+  "scoop_down_us": 2000,
+  "hold_s": 3,
+  "speed_mps": 0,
+  "max_target_m": 500,
+  "relay_sw_invert": false,
+  "vision": {
+    "match_threshold": 0.55,
+    "camera_long_range": true,
+    "camera_long_range_max_m": 30,
+    "wildlife_enabled": false
+  },
+  "water": {
+    "turbidity_enabled": true,
+    "turb_divider": 1.0,
+    "turb_clear_volts": 0.0,
+    "turb_ref_volts": 0.0,
+    "turb_ref_ntu": 0.0,
+    "turb_log_every_s": 2.0,
+    "measure_s": 10.0
+  },
+  "ops_settings": {
+    "auto_collect": true,
+    "motor_on_signal": true,
+    "require_match": false,
+    "alert_on_signal": false,
+    "camera_alert": true,
+    "motor_run_s": 10,
+    "alert_duration_s": 8,
+    "scoop_speed_pct": 30
+  }
+}

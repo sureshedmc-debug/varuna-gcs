@@ -67,7 +67,7 @@
         "--mode",
         "site",
         "--outDir",
-        "C:/Users/Dell/AppData/Local/Temp/claude/ad8201743ed8d96f/d7dc47f4-0c1d-4696-9898-6ded732027b3/scratchpad/b-site",
+        "C:/Users/Dell/AppData/Local/Temp/claude/s/522881490367/scratchpad/b-site",
         "--port",
         "4180",
         "--strictPort"
@@ -181,6 +181,112 @@
         "boat-r4/ai/sandbox.py"
       ],
       "port": 8094
+    },
+    {
+      "name": "thruster-viewer",
+      "runtimeExecutable": "py",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8096",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/Dell/Downloads/varuna-gcs/boat-thruster"
+      ],
+      "port": 8096
+    },
+    {
+      "name": "water-demo",
+      "runtimeExecutable": "py",
+      "runtimeArgs": [
+        "C:/Users/Dell/AppData/Local/Temp/claude/ad8201743ed8d96f/e2c81472-367f-45a5-bede-176ef9b4756a/scratchpad/run_water_demo.py"
+      ],
+      "port": 8091
+    },
+    {
+      "name": "captain-training",
+      "runtimeExecutable": "py",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8097",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/Dell/Downloads/varuna-gcs/boat-hub"
+      ],
+      "port": 8097
+    },
+    {
+      "name": "captain-3d",
+      "runtimeExecutable": "py",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8098",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/Dell/Downloads/varuna-gcs/captain-rl"
+      ],
+      "port": 8098
+    },
+    {
+      "name": "captain-game",
+      "runtimeExecutable": "py",
+      "runtimeArgs": [
+        "C:/Users/Dell/Downloads/varuna-gcs/captain-rl/sandbox_twin.py",
+        "--port",
+        "8092"
+      ],
+      "port": 8092
+    },
+    {
+      "name": "cine-scratch-dev",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/Dell/AppData/Local/Temp/claude/s/522881490367/scratchpad/w/node_modules/vite/bin/vite.js",
+        "C:/Users/Dell/AppData/Local/Temp/claude/s/522881490367/scratchpad/w",
+        "--port",
+        "5178",
+        "--strictPort",
+        "--mode",
+        "site"
+      ],
+      "port": 5178
+    },
+    {
+      "name": "design-prev",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/Dell/AppData/Local/Temp/claude/s/522881490367/scratchpad/design/serve.cjs"
+      ],
+      "port": 5190
+    },
+    {
+      "name": "cine-scratch-prod",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/Dell/AppData/Local/Temp/claude/s/522881490367/scratchpad/w/node_modules/vite/bin/vite.js",
+        "preview",
+        "C:/Users/Dell/AppData/Local/Temp/claude/s/522881490367/scratchpad/w",
+        "--port",
+        "5179",
+        "--strictPort",
+        "--mode",
+        "site"
+      ],
+      "port": 5179
+    },
+    {
+      "name": "eagle",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/Dell/AppData/Local/Temp/claude/s/616981358387/scratchpad/eagle/serve.cjs",
+        "5191"
+      ],
+      "port": 5191
     }
   ]
 }

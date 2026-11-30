@@ -131,10 +131,10 @@ function getWorker() {
   return worker
 }
 
-function ask(w, key, msg) {
+function ask(w, key, msg, transfer = []) {
   return new Promise((resolve, reject) => {
     waiting.set(key, { resolve, reject })
-    w.postMessage(msg)
+    w.postMessage(msg, transfer)
   })
 }
 
@@ -142,13 +142,22 @@ async function workerSession(w, modelUrl) {
   const id = ++nextId
   const info = await ask(w, 'c' + id, { op: 'create', id, url: new URL(modelUrl, location.href).href })
   const session = {
+    // Takes the picture as raw RGBA bytes (pixelsToInput): the worker turns them
+    // into the model's numbers, so the page does no per-pixel work (that loop
+    // was 250-540 ms of every 8 s on the page's thread).
+    rgba: true,
     inputNames: info.inputNames,
     outputNames: info.outputNames,
     async run(feeds) {
       const rid = ++nextId
       const f = {}
-      for (const [name, t] of Object.entries(feeds)) f[name] = { type: t.type, data: t.data, dims: t.dims }
-      const m = await ask(w, 'r' + rid, { op: 'run', id, rid, feeds: f }) // the input is copied, so callers may reuse it
+      const transfer = []
+      for (const [name, t] of Object.entries(feeds)) {
+        f[name] = { type: t.type, data: t.data, dims: t.dims }
+        // RGBA bytes are a fresh buffer per picture (framePrep): hand it over, no copy.
+        if (t.type === 'rgba' && t.data?.buffer && !transfer.includes(t.data.buffer)) transfer.push(t.data.buffer)
+      }
+      const m = await ask(w, 'r' + rid, { op: 'run', id, rid, feeds: f }, transfer) // float inputs are copied, so callers may reuse them
       const out = {}
       for (const [name, o] of Object.entries(m.outputs)) out[name] = { ...o, getData: async () => o.data }
       return out
@@ -259,8 +268,13 @@ export const DETECT_MODELS = [
   { key: 'plastic', label: 'TACO groups', test: false },
   { key: 'plastic_v3', label: 'Plastic v3', test: true }, // Ultralytics YOLO26n: bag, bottle, container (+ OTHERS), under test
   { key: 'plastic_detection', label: 'Plastic v2', test: true }, // single-class model, under test
+  // The boat's floating-plastic model (yolo11n, SEANOE Floating Marine Litter, side-on
+  // from a boat). Selectable here to try on the drone; trained on low angles, not top-down.
+  { key: 'floating', label: 'Floating (boat)', test: true },
 ]
 export const DEFAULT_DETECT_MODEL = 'plastic'
+// The boat camera's model: floating.onnx when it is in public/models, else DEFAULT_DETECT_MODEL.
+export const BOAT_DETECT_MODEL = 'floating'
 const MODEL_PREF_KEY = 'varuna.detectModel'
 
 export function getDetectModel() {

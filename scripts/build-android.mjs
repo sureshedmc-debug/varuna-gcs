@@ -97,7 +97,7 @@ copyDir(dist, www, (p) => {
   return false
 })
 
-// The Home video for phones: 1080p instead of 4K.
+// The Home video for phones: a lighter copy (CRF 25) of the 1080p desktop one.
 const videoSrc = path.join(dist, 'ecosystem-day.mp4')
 if (fs.existsSync(videoSrc)) {
   const st = fs.statSync(videoSrc)
@@ -105,12 +105,12 @@ if (fs.existsSync(videoSrc)) {
   if (!fs.existsSync(small)) {
     fs.mkdirSync(cache, { recursive: true })
     const tmp = small + '.tmp.mp4'
-    console.log('[android] re-encoding the Home video to 1080p…')
+    console.log('[android] re-encoding the Home video for phones…')
     const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', videoSrc, '-an',
       '-vf', 'scale=1920:-2:flags=lanczos', '-c:v', 'libx264', '-profile:v', 'high', '-level', '4.1', '-pix_fmt', 'yuv420p',
       '-preset', 'slow', '-crf', '25', '-movflags', '+faststart', tmp], { stdio: 'inherit' })
     if (r.status === 0) fs.renameSync(tmp, small)
-    else console.warn('[android] WARNING: ffmpeg failed or is not installed: packaging the original 4K video (+75 MB, and it stutters on phones)')
+    else console.warn('[android] WARNING: ffmpeg failed or is not installed: packaging the desktop 1080p video as it is (+20 MB)')
   }
   copyFile(fs.existsSync(small) ? small : videoSrc, path.join(www, 'ecosystem-day.mp4'))
 }

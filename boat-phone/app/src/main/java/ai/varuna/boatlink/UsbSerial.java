@@ -11,11 +11,12 @@ import android.os.SystemClock;
 import java.io.IOException;
 
 /**
- * A USB serial port with no library: CDC-ACM (a Pixhawk, the UNO R4) and the two
- * USB chips on ESP32 dev boards (WCH CH340 / CH341 and Silicon Labs CP210x).
+ * A USB serial port with no library: CDC-ACM (the Pixhawk) and the two USB chips on
+ * ESP32 dev boards (WCH CH340 / CH341 and Silicon Labs CP210x). Both can be on the
+ * phone at once through a USB OTG hub.
  */
 final class UsbSerial {
-    static final int VID_WCH = 0x1A86, VID_SILABS = 0x10C4;
+    static final int VID_WCH = 0x1A86, VID_SILABS = 0x10C4, VID_ESPRESSIF = 0x303A;
     final UsbDevice device;
     private final UsbDeviceConnection conn;
     private final UsbInterface ctrl, data;
@@ -52,9 +53,19 @@ final class UsbSerial {
         return d.getVendorId() == VID_SILABS && (p == 0xEA60 || p == 0xEA70 || p == 0xEA71);
     }
 
-    /** An ESP32 dev board's USB chip (the ESP32 boat brain). */
+    /** An ESP32 dev board's USB chip. */
     static boolean isEsp32Bridge(UsbDevice d) {
         return (isCh34x(d) || isCp210x(d)) && d.getInterfaceCount() > 0;
+    }
+
+    /** The ESP32 (relay + turbidity): a CH340 / CP210x chip, or an ESP32-S3 / C3's own USB. */
+    static boolean isEsp32(UsbDevice d) {
+        return isEsp32Bridge(d) || (d.getVendorId() == VID_ESPRESSIF && dataInterface(d) != null);
+    }
+
+    /** The Pixhawk: a CDC serial device that is not the ESP32. */
+    static boolean isPixhawk(UsbDevice d) {
+        return dataInterface(d) != null && !isEsp32(d);
     }
 
     static boolean isSerial(UsbDevice d) {

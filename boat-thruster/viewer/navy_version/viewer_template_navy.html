@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VARUNA boat + navy thrusters - explode and install</title>
+<style>
+  :root { --bg:#0d1420; --panel:#141d2b; --line:#26344a; --text:#e6edf6; --dim:#93a3b8; --acc:#ff7a1a; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow:hidden; }
+  #app { display:flex; height:100%; }
+  #panel { width:340px; min-width:340px; background:var(--panel); border-right:1px solid var(--line);
+    display:flex; flex-direction:column; overflow:hidden; }
+  #panel header { padding:14px 16px 10px; border-bottom:1px solid var(--line); }
+  h1 { font-size:16px; margin:0 0 2px; }
+  .sub { color:var(--dim); font-size:12px; }
+  .sec { padding:12px 16px; border-bottom:1px solid var(--line); }
+  .row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  button { background:#1d2a3d; color:var(--text); border:1px solid var(--line); border-radius:6px;
+    padding:6px 10px; cursor:pointer; font:inherit; font-size:13px; }
+  button:hover { border-color:#3a5070; }
+  button.on { background:var(--acc); border-color:var(--acc); color:#111; font-weight:600; }
+  input[type=range] { width:100%; accent-color:var(--acc); }
+  label.lbl { display:flex; justify-content:space-between; color:var(--dim); font-size:12px; margin-bottom:4px; }
+  #stepTitle { font-weight:600; margin:8px 0 4px; }
+  #stepText { color:#c8d3e1; font-size:13px; min-height:88px; }
+  #stepText ol { margin:4px 0 0; padding-left:18px; }
+  #parts { flex:1; overflow:auto; padding:6px 8px 12px; }
+  .pgrp { color:var(--dim); font-size:11px; text-transform:uppercase; letter-spacing:.06em; margin:10px 8px 4px; }
+  .pitem { display:flex; gap:8px; align-items:center; padding:3px 8px; border-radius:5px; cursor:pointer; font-size:12.5px; }
+  .pitem:hover, .pitem.hl { background:#22324a; }
+  .pitem.off { opacity:.35; }
+  .sw { width:10px; height:10px; border-radius:2px; flex:none; }
+  .st { margin-left:auto; color:var(--dim); font-size:11px; }
+  #view { flex:1; position:relative; }
+  canvas { display:block; }
+  #tip { position:absolute; pointer-events:none; background:#0b111bdd; border:1px solid var(--line);
+    padding:4px 8px; border-radius:5px; font-size:12px; display:none; white-space:nowrap; }
+  #hint { position:absolute; right:12px; bottom:10px; color:var(--dim); font-size:12px; }
+  #loading { position:absolute; inset:0; display:grid; place-items:center; color:var(--dim); }
+</style>
+<script type="importmap">__IMPORTMAP__</script>
+</head>
+<body>
+<div id="app">
+  <div id="panel">
+    <header>
+      <h1>VARUNA boat + navy thrusters</h1>
+      <div class="sub">Drag to turn, scroll to zoom, right-drag to pan. Hover a part to see its name.</div>
+    </header>
+    <div class="sec">
+      <label class="lbl"><span>Install step</span><span id="stepNo"></span></label>
+      <div class="row">
+        <button id="prev">&#9664; Prev</button>
+        <button id="next">Next &#9654;</button>
+        <button id="replay">Replay</button>
+        <button id="all">Show all</button>
+      </div>
+      <div id="stepTitle"></div>
+      <div id="stepText"></div>
+    </div>
+    <div class="sec">
+      <label class="lbl"><span>Explode</span><span id="exVal">0%</span></label>
+      <input id="explode" type="range" min="0" max="1" step="0.01" value="0">
+      <div class="row" style="margin-top:8px">
+        <button id="xray">X-ray</button>
+        <button id="water" class="on">Water</button>
+        <button data-focus="all">Whole boat</button>
+        <button data-focus="thruster_L">Left thruster</button>
+        <button data-focus="thruster_R">Right thruster</button>
+      </div>
+    </div>
+    <div id="parts"></div>
+  </div>
+  <div id="view"><div id="tip"></div><div id="loading">Loading 3D model...</div>
+    <div id="hint">VARUNA boat (600 x 400 mm foam tub) + real printable thruster parts (mm)</div></div>
+</div>
+<script id="glb" type="application/octet-stream">__GLB__</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'orbit';
+import { GLTFLoader } from 'gltf';
+
+const STEPS = [
+  { t: 'Whole boat', d: 'Every part in place. Use Next to build it step by step, or drag the Explode slider to pull it apart.' },
+  { t: '1. Foam hull', d: '<ol><li>The foam tub is the hull: orange rim, white middle, green bottom.</li><li>Glue in the foam divider: dry electronics behind it, plastic bin in front.</li><li>Run the LED strip round the outside so the boat is easy to see.</li></ol>' },
+  { t: '2. Net bin', d: '<ol><li>Drop the green net bin into the front well.</li><li>Water drains out through the net and the plastic stays in. It lifts out for emptying.</li></ol>' },
+  { t: '3. Scoop', d: '<ol><li>Push the hinge rod through the bow.</li><li>Hang the mesh scoop ramp on the rod.</li><li>Fit the two yellow gear motors on the rod ends. They lift the ramp so the plastic slides into the bin.</li></ol>' },
+  { t: '4. Power', d: '<ol><li>Fix the electronics tray in the dry stern.</li><li>Strap in the custom LiPo battery in the middle (keeps the boat level).</li><li>Mount one ESC per thruster, left and right. Use reversible ESCs, 30 A or more.</li></ol>' },
+  { t: '5. Brains', d: '<ol><li>Mount the Pixhawk flat, arrow pointing to the bow.</li><li>Mount the Raspberry Pi next to it.</li><li>Keep every wire up off the floor of the tub.</li></ol>' },
+  { t: '6. Phone (GPS + camera)', d: '<ol><li>Fit the phone frame on the bow rim.</li><li>Clip the phone in landscape, camera facing forward over the scoop. Boat Link sends GPS and video.</li></ol>' },
+  { t: '7. Thruster: motor', d: '<ol><li>Fix the A2212 motor to the motor pod with 4 x M3x8 (blue threadlocker).</li><li>Screw the pod under the front of the spine with 2 x M3x8 into heat-set inserts.</li><li>Run the motor wires along the spine.</li></ol>Do this for both thrusters.' },
+  { t: '8. Thruster: shaft + front bearing', d: '<ol><li>Press a 625ZZ bearing into the spider and glue the spider into the front of the duct.</li><li>Screw the M5 coupling nut onto the motor prop adapter (threadlocker).</li><li>Pass the 95 mm M5 rod through the spider bearing and screw it fully into the coupler.</li></ol>' },
+  { t: '9. Thruster: rotor', d: '<ol><li>Thrust nut + washer on the rod, snug against the front bearing.</li><li>Slide the 15-blade rotor on: <b>LH rotor on the left thruster, RH rotor on the right</b>.</li><li>Lock it with the rotor nut so it is clamped between the two nuts. Spin it: it must not touch the duct.</li></ol>' },
+  { t: '10. Thruster: nozzle', d: '<ol><li>Press the second 625ZZ into the nozzle hub.</li><li>Slide the nozzle over the rear of the duct (the rod goes through the rear bearing). Glue it once the rotor spins freely.</li><li>Rear nut + washer on the rod. Cut any spare rod.</li></ol>' },
+  { t: '11. Mount the thrusters', d: '<ol><li>Lift each thruster under the hull bottom, one each side, motor towards the bow, nozzle towards the stern.</li><li>Bolt the spine on with 2 x M4x16 into heat-set inserts in the hull.</li><li>Wire to the ESCs, then test in water with throttle capped (MOT_THR_MAX about 35%).</li></ol>' },
+];
+const NSTEP = STEPS.length - 1;
+
+const view = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+view.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xdfe8f1);
+const camera = new THREE.PerspectiveCamera(40, 1, 5, 20000);
+camera.position.set(620, 420, 680);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.target.set(0, 0, 0);
+controls.addEventListener('start', () => { camGoal = null; });
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(600, 1200, 500); scene.add(sun);
+const fill = new THREE.DirectionalLight(0xffffff, 0.8); fill.position.set(-700, 300, -600); scene.add(fill);
+const grid = new THREE.GridHelper(2400, 48, 0x9fb0c2, 0xc4d0dc); grid.position.y = -420; scene.add(grid);
+const water = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400),
+  new THREE.MeshPhysicalMaterial({ color: 0x2f8fd0, transparent: true, opacity: 0.22, roughness: 0.1, side: THREE.DoubleSide, depthWrite: false }));
+water.rotation.x = -Math.PI / 2; water.position.y = -45; scene.add(water);
+
+function resize() {
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+const b64 = document.getElementById('glb').textContent.trim();
+const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+const parts = [];
+new GLTFLoader().parse(bytes.buffer, '', gltf => {
+  scene.add(gltf.scene);
+  gltf.scene.traverse(o => {
+    if (!o.userData || o.userData.label === undefined || !o.isMesh) return;
+    const u = o.userData;
+    const toThree = (x, y, z) => new THREE.Vector3(x, z, -y);   // Blender z-up -> three y-up
+    o.material = o.material.clone();
+    o.material.side = THREE.DoubleSide;
+    parts.push({ o, u, home: o.position.clone(), ex: toThree(u.ex, u.ey, u.ez), mt: toThree(u.mx, u.my, u.mz),
+                 baseColor: o.material.color.clone(), shown: 0, anim: 0 });
+  });
+  parts.sort((a, b) => a.u.step - b.u.step || a.u.label.localeCompare(b.u.label));
+  document.getElementById('loading').remove();
+  buildList(); setStep(0, false); focus('all');
+}, err => { document.getElementById('loading').textContent = 'Could not load model: ' + err; });
+
+// ---------------- state
+let step = 0, explode = 0, xray = false, animT = 1, hover = null, pinned = null;
+const exEl = document.getElementById('explode');
+exEl.oninput = () => { explode = +exEl.value; document.getElementById('exVal').textContent = Math.round(explode * 100) + '%'; };
+function setStep(s, animate = true) {
+  step = Math.max(0, Math.min(NSTEP, s));
+  document.getElementById('stepNo').textContent = step === 0 ? 'all parts' : `${step} / ${NSTEP}`;
+  document.getElementById('stepTitle').textContent = STEPS[step].t;
+  document.getElementById('stepText').innerHTML = STEPS[step].d;
+  animT = animate ? 0 : 1;
+  if (step >= 7 && step <= 10) focus(null, new THREE.Vector3(-170, -276, 0), 520);
+  else if (step === 11) focus(null, new THREE.Vector3(-60, -60, 0), 850);
+  else if (animate) focus('all');
+  refreshList();
+}
+document.getElementById('prev').onclick = () => setStep(step === 0 ? NSTEP : step - 1);
+document.getElementById('next').onclick = () => setStep(step >= NSTEP ? 0 : step + 1);
+document.getElementById('replay').onclick = () => setStep(step);
+document.getElementById('all').onclick = () => setStep(0);
+document.getElementById('xray').onclick = e => { xray = !xray; e.target.classList.toggle('on', xray); };
+document.getElementById('water').onclick = e => { water.visible = !water.visible; e.target.classList.toggle('on', water.visible); };
+document.querySelectorAll('[data-focus]').forEach(b => b.onclick = () => focus(b.dataset.focus));
+
+let camGoal = null;
+function focus(group, target, dist) {
+  if (group) {
+    const box = new THREE.Box3();
+    parts.filter(p => group === 'all' || p.u.group === group).forEach(p => box.expandByObject(p.o));
+    target = box.getCenter(new THREE.Vector3());
+    dist = box.getSize(new THREE.Vector3()).length() * 1.7;
+  }
+  const dir = camera.position.clone().sub(controls.target).normalize();
+  camGoal = { target, pos: target.clone().add(dir.multiplyScalar(dist)) };
+}
+
+// ---------------- parts list
+const GROUPS = { boat: 'Boat', thruster_L: 'Left thruster', thruster_R: 'Right thruster' };
+function buildList() {
+  const el = document.getElementById('parts'); el.innerHTML = '';
+  for (const g of Object.keys(GROUPS)) {
+    const h = document.createElement('div'); h.className = 'pgrp'; h.textContent = GROUPS[g]; el.appendChild(h);
+    parts.filter(p => p.u.group === g).forEach(p => {
+      const d = document.createElement('div'); d.className = 'pitem';
+      d.innerHTML = `<span class="sw" style="background:#${p.baseColor.getHexString()}"></span>` +
+        `<span>${p.u.label.replace(/ - (left|right) thruster$/, '')}</span><span class="st">step ${p.u.step}</span>`;
+      d.onmouseenter = () => { pinned = p; }; d.onmouseleave = () => { pinned = null; };
+      d.onclick = () => setStep(p.u.step);
+      p.li = d; el.appendChild(d);
+    });
+  }
+}
+function refreshList() { parts.forEach(p => p.li && p.li.classList.toggle('off', step !== 0 && p.u.step > step)); }
+
+// ---------------- hover
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), tip = document.getElementById('tip');
+renderer.domElement.addEventListener('pointermove', e => {
+  const r = renderer.domElement.getBoundingClientRect();
+  mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const hit = ray.intersectObjects(parts.filter(p => p.o.visible).map(p => p.o), false)[0];
+  hover = hit ? parts.find(p => p.o === hit.object) : null;
+  tip.style.display = hover ? 'block' : 'none';
+  if (hover) { tip.textContent = `${hover.u.label}  (step ${hover.u.step})`; tip.style.left = (e.clientX - r.left + 14) + 'px'; tip.style.top = (e.clientY - r.top + 10) + 'px'; }
+  parts.forEach(p => p.li && p.li.classList.toggle('hl', p === hover));
+});
+renderer.domElement.addEventListener('pointerleave', () => { hover = null; tip.style.display = 'none'; });
+
+// ---------------- animate
+const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const clock = new THREE.Clock();
+const hl = new THREE.Color(0xffb000);
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  animT = Math.min(1, animT + dt / 1.6);
+  const a = 1 - ease(animT);                      // 1 -> 0 while the current step flies in
+  for (const p of parts) {
+    const s = p.u.step;
+    const visible = step === 0 || s <= step;
+    p.o.visible = visible;
+    if (!visible) continue;
+    let e = explode, m = explode;
+    if (step !== 0) {
+      if (s === step) e = Math.max(explode, a);
+      if (p.u.group !== 'boat') m = step < 11 ? 1 : (step === 11 ? Math.max(explode, a) : explode);
+      if (p.u.group !== 'boat' && step < 11) e = s === step ? Math.max(explode, a) : explode;
+    }
+    p.o.position.copy(p.home).addScaledVector(p.ex, e).addScaledVector(p.mt, m);
+    const isHl = p === hover || p === pinned || (pinned && pinned.u.label.replace(/ - .*$/, '') === p.u.label.replace(/ - .*$/, '') && pinned.u.group !== 'boat');
+    p.o.material.color.copy(isHl ? hl : p.baseColor);
+    const see = xray && p.u.xray;
+    p.o.material.transparent = see; p.o.material.opacity = see ? 0.22 : 1; p.o.material.depthWrite = !see;
+  }
+  if (camGoal) {
+    controls.target.lerp(camGoal.target, 0.08); camera.position.lerp(camGoal.pos, 0.08);
+    if (camera.position.distanceTo(camGoal.pos) < 2) camGoal = null;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

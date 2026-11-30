@@ -1,0 +1,26 @@
+{
+  "model": "yolo11n trained on floating plastic (SEANOE FML)",
+  "imgsz": 640,
+  "names": [
+    "plastic bottle",
+    "floating plastic"
+  ],
+  "target_class_ids": [
+    0,
+    1
+  ],
+  "recommended_conf": 0.361,
+  "output_layout": "[1, 4+nc, N]: cx,cy,w,h then one score per class; no NMS inside",
+  "metrics": {
+    "split": "val",
+    "map50_all": 0.9129,
+    "per_class": {
+      "floating plastic": {
+        "precision": 0.8707,
+        "recall": 0.8573,
+        "map50": 0.9129
+      }
+    }
+  },
+  "data_credit": "Floating Marine Litter dataset, SEANOE (CC BY 4.0)"
+}

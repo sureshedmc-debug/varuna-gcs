@@ -683,7 +683,10 @@ def rtp_packets(data, seq, ts90, ssrc, capture_us=None, mtu=RTP_MAX_PAYLOAD):
 
 
 # USB webcam → hardware H.264 (ground-station spec).
-USB_FPS = 30
+# 20 fps (was 30, 2026-12-08): a third less USB traffic and colour conversion on
+# the Pi 3B+, whose supply was browning out. The laptop detects 10x a second, so
+# nothing is lost. VARUNA_USB_FPS=30 in the service's environment brings 30 back.
+USB_FPS = int(os.environ.get("VARUNA_USB_FPS", "20") or 20)
 USB_KBPS = 1000
 USB_IDR_EVERY = 15
 

@@ -1,0 +1,67 @@
+Pixhawk on COM7: ArduPilot 4.7.0, vehicle type 11, system 1, ARMED
+Read 881 of 881 parameters
+  -> SCR_ENABLE                0  wanted        1   run the scoop smoothing script (Lua)
+  -> SERVO4_FUNCTION          55  wanted       94   MAIN OUT 4 = scoop servo, CH5 knob smoothed by scoop.lua (SCOOP_SPEED %)
+  ok FRAME_CLASS               2  wanted        2   boat (ArduRover boat mode)
+  ok SERVO1_FUNCTION          26  wanted       26   MAIN OUT 1 = fins (GroundSteering)
+  ok SERVO3_FUNCTION          70  wanted       70   MAIN OUT 3 = ESC(s) (Throttle)
+  -> MOT_SLEWRATE             40  wanted        0   throttle follows the stick at once (no ramp delay)
+  ok SERVO9_FUNCTION          -1  wanted       -1   AUX OUT 1 = GPIO, for the relay
+  ok RELAY1_FUNCTION           1  wanted        1   relay 1 is a plain relay
+  ok RELAY1_PIN               50  wanted       50   relay 1 on AUX OUT 1 (GPIO 50)
+  ok BRD_SAFETY_DEFLT          0  wanted        0   no safety switch needed
+  ok RCMAP_ROLL                1  wanted        1   fins on CH1
+  ok RCMAP_YAW                 4  wanted        4   (unused on the boat; keeps CH1 only for steering)
+  ok RCMAP_THROTTLE            3  wanted        3   throttle on CH3
+  ok MODE_CH                   6  wanted        6   CH6 switch = mode switch
+  ok MODE1                     0  wanted        0   CH6 UP = MANUAL: you drive
+  ok MODE2                     4  wanted        4   CH6 middle/down = HOLD (the laptop / missions take it from there)
+  ok MODE3                     4  wanted        4   HOLD
+  ok MODE4                     4  wanted        4   HOLD
+  ok MODE5                     4  wanted        4   HOLD
+  ok MODE6                     4  wanted        4   CH6 DOWN = HOLD (the laptop / missions take it from there)
+  ok RC5_OPTION                0  wanted        0   CH5 knob has no autopilot function (it moves the scoop)
+  ok RC6_OPTION                0  wanted        0   CH6 is the mode switch only
+  ok RC8_OPTION                0  wanted        0   CH8 no function (was the old mode switch)
+  ok RC_OVERRIDE_TIME          1  wanted        1   a laptop stick command lasts 1 s at most, then the receiver has it back
+  ok ARMING_RUDDER             2  wanted        2   arm / disarm with the fin stick (CH6 UP, throttle down)
+  ok INITIAL_MODE              0  wanted        0   starts in MANUAL
+  ok GPS1_TYPE                14  wanted       14   GPS = the phone (MAVLink GPS_INPUT over USB)
+  ok GPS2_TYPE                 0  wanted        0   no second GPS
+  ok EK3_SRC1_POSXY            3  wanted        3   position from GPS
+  ok EK3_SRC1_VELXY            3  wanted        3   speed from GPS
+  ok EK3_SRC1_POSZ             1  wanted        1   height from the barometer
+  ok EK3_SRC1_VELZ             0  wanted        0   no vertical speed (the phone does not give it)
+  ok EK3_GPS_CHECK             0  wanted        0   phone GPS would fail the strict GPS pre-arm checks
+  ok MIS_DONE_BEHAVE           0  wanted        0   mission finished -> HOLD
+  ok WP_PIVOT_ANGLE            0  wanted        0   a boat can't turn on the spot: no pivot turns
+  ok FENCE_ENABLE              0  wanted        0   no fence (it blocks arming without a GPS fix, e.g. in the pool)
+  ok FS_THR_ENABLE             2  wanted        2   radio lost -> HOLD, but a GPS mission in AUTO carries on
+  ok FS_ACTION                 2  wanted        2   failsafe = HOLD
+  ok FS_GCS_ENABLE             0  wanted        0   laptop link lost: GPS missions carry on (the phone HOLDs GUIDED)
+  ok FS_CRASH_CHECK            0  wanted        0   no crash check (it trips on a slow boat)
+  ok FS_EKF_ACTION             1  wanted        1   position lost -> HOLD
+  ok SERIAL0_PROTOCOL          2  wanted        2   USB = MAVLink 2
+  ok MAV1_RC_CHAN             10  wanted       10   receiver channels 10 Hz (the phone and hub watch CH6)
+  ok MAV1_POSITION             5  wanted        5   position 5 Hz
+  ok MAV1_EXTRA1              20  wanted       20   attitude 20 Hz (the pool captain steers by the gyro)
+  ok MAV1_EXTRA2               5  wanted        5   speed / heading 5 Hz
+  ok MAV1_EXT_STAT             2  wanted        2   status / GPS 2 Hz
+  ok BATT2_MONITOR             3  wanted        3   battery 2 = the turbidity probe's voltage (ADC 6.6V port)
+  ok RELAY1_INVERTED           0  wanted        0   relay board switches ON at HIGH (not inverted)
+  ok RELAY1_DEFAULT            0  wanted        0   brushes OFF at power-up
+  ok BATT2_VOLT_PIN           15  wanted       15   battery 2 reads the ADC 6.6V port (analog pin 15) = the turbidity probe
+  ok BATT2_VOLT_MULT           1  wanted        1   probe volts as they are (no divider)
+  ok BATT2_CURR_PIN           -1  wanted       -1   no current sensor on battery 2
+  ok BATT2_LOW_VOLT            0  wanted        0   no low-battery failsafe on the probe
+  ok BATT2_CRT_VOLT            0  wanted        0   no critical-battery failsafe on the probe
+  ok BATT2_FS_LOW_ACT          0  wanted        0   no failsafe action on the probe
+  ok BATT2_FS_CRT_ACT          0  wanted        0   no failsafe action on the probe
+  ok BATT2_ARM_VOLT            0  wanted        0   the probe never blocks arming
+  ok SERVO3_TRIM            1000  wanted     1000   ESC rests at its minimum = motor stopped (forward only)
+  ok RC3_TRIM               1000  wanted     1000   throttle stick down = stop (stick does not centre)
+  ok COMPASS_USE               1  wanted        1   compass is calibrated: use it for heading
+  ok EK3_SRC1_YAW              1  wanted        1   heading from the compass
+  note: SYSID_MYGCS not in this firmware - skipped (the laptop's id (its stick commands are only taken from 255))
+  note: compass is calibrated -> heading from the compass
+The boat is ARMED - nothing written. Disarm (CH6 UP, throttle down, fin stick full left 2 s).

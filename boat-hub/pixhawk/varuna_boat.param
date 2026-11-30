@@ -1,0 +1,135 @@
+# VARUNA boat - ArduRover 4.7 (Pixhawk1) parameters for Mission Planner / QGroundControl
+# Easiest: run SETUP_PIXHAWK.bat (it also sets the values that depend on YOUR radio, see the end).
+# Mission Planner: Config > Full Parameter List > Load from file > Write Params, then reboot.
+# Calibrations (accel, compass, radio) are NOT in this file and are never changed.
+
+# boat (ArduRover boat mode)
+FRAME_CLASS,2
+# MAIN OUT 1 = fins (GroundSteering)
+SERVO1_FUNCTION,73
+# MAIN OUT 3 = ESC(s) (Throttle)
+SERVO3_FUNCTION,74
+# MAIN OUT 4 = scoop servo, CH5 knob smoothed by scoop.lua (copy pixhawk/scoop.lua to the SD card APM/scripts/;
+# without the script use 55 = straight from the CH5 knob). SCOOP_SPEED (50 = half speed) appears after a restart.
+SERVO4_FUNCTION,94
+# run Lua scripts (the scoop smoothing)
+SCR_ENABLE,1
+# small Lua memory (20 KB): the default 44 KB leaves a Pixhawk1 no room for EKF3 ("EKF3 allocation failed")
+SCR_HEAP_SIZE,20480
+# throttle follows the stick at once (no ramp delay)
+MOT_SLEWRATE,0
+# AUX OUT 1 = GPIO, for the relay
+SERVO9_FUNCTION,-1
+# relay 1 is a plain relay
+RELAY1_FUNCTION,1
+# relay 1 on AUX OUT 1 (GPIO 50)
+RELAY1_PIN,50
+# relay NOT inverted: AUX OUT 1 HIGH = relay ON (set 1 for a board that switches ON at LOW)
+RELAY1_INVERTED,0
+# relay (brushes) OFF at power-up
+RELAY1_DEFAULT,0
+# no safety switch needed
+BRD_SAFETY_DEFLT,0
+# fins on CH1
+RCMAP_ROLL,1
+# (unused on the boat; keeps CH1 only for steering)
+RCMAP_YAW,4
+# throttle on CH3
+RCMAP_THROTTLE,3
+# CH6 switch = mode switch
+MODE_CH,6
+# CH6 UP = MANUAL: you drive
+MODE1,0
+# CH6 middle/down = HOLD (the laptop / missions take it from there)
+MODE2,4
+# HOLD
+MODE3,4
+# HOLD
+MODE4,4
+# HOLD
+MODE5,4
+# CH6 DOWN = HOLD (the laptop / missions take it from there)
+MODE6,4
+# CH5 knob has no autopilot function (it moves the scoop)
+RC5_OPTION,0
+# CH6 is the mode switch only
+RC6_OPTION,0
+# CH8 no function (was the old mode switch)
+RC8_OPTION,0
+# a laptop stick command lasts 1 s at most, then the receiver has it back
+RC_OVERRIDE_TIME,1
+# the laptop's id (its stick commands are only taken from 255)
+SYSID_MYGCS,255
+# arm / disarm with the fin stick (CH6 UP, throttle down)
+ARMING_RUDDER,2
+# starts in MANUAL
+INITIAL_MODE,0
+# GPS = the phone (MAVLink GPS_INPUT over USB)
+GPS1_TYPE,14
+# no second GPS
+GPS2_TYPE,0
+# position from GPS
+EK3_SRC1_POSXY,3
+# speed from GPS
+EK3_SRC1_VELXY,3
+# height from the barometer
+EK3_SRC1_POSZ,1
+# no vertical speed (the phone does not give it)
+EK3_SRC1_VELZ,0
+# phone GPS would fail the strict GPS pre-arm checks
+EK3_GPS_CHECK,0
+# mission finished -> HOLD
+MIS_DONE_BEHAVE,0
+# a boat can't turn on the spot: no pivot turns
+WP_PIVOT_ANGLE,0
+# no fence (it blocks arming without a GPS fix, e.g. in the pool)
+FENCE_ENABLE,0
+# radio lost -> HOLD, but a GPS mission in AUTO carries on
+FS_THR_ENABLE,2
+# failsafe = HOLD
+FS_ACTION,2
+# laptop link lost: GPS missions carry on (the phone HOLDs GUIDED)
+FS_GCS_ENABLE,0
+# no crash check (it trips on a slow boat)
+FS_CRASH_CHECK,0
+# position lost -> HOLD
+FS_EKF_ACTION,1
+# USB = MAVLink 2
+SERIAL0_PROTOCOL,2
+# receiver channels 10 Hz (the phone and hub watch CH6)
+MAV1_RC_CHAN,10
+# position 5 Hz
+MAV1_POSITION,5
+# attitude 20 Hz (the pool captain steers by the gyro)
+MAV1_EXTRA1,20
+# speed / heading 5 Hz
+MAV1_EXTRA2,5
+# status / GPS 2 Hz
+MAV1_EXT_STAT,2
+# water quality: turbidity probe on the ADC 6.6V port, read as battery 2 (voltage only).
+# BATT2_* below appear only after BATT2_MONITOR is set and the Pixhawk restarted: load this file twice.
+BATT2_MONITOR,3
+BATT2_VOLT_PIN,15
+BATT2_VOLT_MULT,1
+BATT2_CURR_PIN,-1
+BATT2_LOW_VOLT,0
+BATT2_CRT_VOLT,0
+BATT2_FS_LOW_ACT,0
+BATT2_FS_CRT_ACT,0
+BATT2_ARM_VOLT,0
+
+# starting values (SETUP_PIXHAWK.bat only writes these while they are still at factory default)
+# speed held in AUTO (m/s)
+CRUISE_SPEED,1.0
+# throttle % for that speed (learn it later)
+CRUISE_THROTTLE,35.0
+# phone GPS is good to ~3-5 m
+WP_RADIUS,3.0
+# gentle turns
+ATC_TURN_MAX_G,0.3
+
+# depend on YOUR radio calibration - SETUP_PIXHAWK.bat works them out:
+#   SERVO1_TRIM = SERVO1_MIN, SERVO3_TRIM = SERVO3_MIN   (twin forward-only ESCs, skid steering: 0 = stopped)
+#   RC3_TRIM    = RC3_MIN
+#   FS_THR_VALUE = RC3_MIN - 50 (between 910 and 975); set the FS-i6 failsafe on CH3 to ~900
+# compass: if it is calibrated the script also sets COMPASS_USE 1 and EK3_SRC1_YAW 1

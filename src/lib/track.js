@@ -145,9 +145,11 @@ export class BoxTracker {
     }
     // `id` stays the same while the object stays in view (the operator's ✔/✖
     // is attached to it); `cls`, `feat` and `rl` carry the self-learning data.
+    // `seenNow`: the model found it in THIS update (false = carried over from an
+    // earlier one during the grace period).
     return this.tracks
       .filter((t) => t.shown)
-      .map(({ id, x1, y1, x2, y2, score, label, color, cls, classConf, feat, fp, rl, why, hits }) => ({ id, x1, y1, x2, y2, score, label, color, cls, classConf, feat, fp, rl, why, hits }))
+      .map(({ id, x1, y1, x2, y2, score, label, color, cls, classConf, feat, fp, rl, why, hits, lastSeen }) => ({ id, x1, y1, x2, y2, score, label, color, cls, classConf, feat, fp, rl, why, hits, seenNow: lastSeen === now }))
   }
 
   /**

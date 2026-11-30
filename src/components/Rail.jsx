@@ -43,6 +43,14 @@ const NAV_ITEMS = [
     ),
   },
   {
+    id: 'water', label: 'Water Quality', tabId: 'water',
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 3s6 6.6 6 11a6 6 0 01-12 0c0-4.4 6-11 6-11z"/><path d="M9 14.5a3 3 0 003 3"/>
+      </svg>
+    ),
+  },
+  {
     id: 'detections', label: 'Detections', tabId: 'detections',
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

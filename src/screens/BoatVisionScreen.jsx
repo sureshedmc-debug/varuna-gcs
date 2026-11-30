@@ -37,10 +37,21 @@ function CameraCanvas({ engine, cfg, vision }) {
 
   useEffect(() => {
     let raf
+    // Redraw only when there is something new: a camera frame (~15/s), new boxes
+    // (4/s) or a new size. Repainting the same picture 60 times a second, and
+    // measuring the layout each time, made the tab drop frames.
+    let dirty = true, lastBmp = null, lastState = null
+    const ro = new ResizeObserver(() => { dirty = true })
+    if (ref.current) ro.observe(ref.current)
     const draw = () => {
       raf = requestAnimationFrame(draw)
       const cv = ref.current
       if (!cv) return
+      const now = getLatestFrame()
+      if (!dirty && now === lastBmp && stateRef.current === lastState) return
+      dirty = false
+      lastBmp = now
+      lastState = stateRef.current
       const r = cv.getBoundingClientRect()
       const dpr = window.devicePixelRatio || 1
       const W = Math.max(2, Math.round(r.width * dpr)), H = Math.max(2, Math.round(r.height * dpr))
@@ -88,7 +99,7 @@ function CameraCanvas({ engine, cfg, vision }) {
       }
     }
     draw()
-    return () => cancelAnimationFrame(raf)
+    return () => { cancelAnimationFrame(raf); ro.disconnect() }
   }, [])
 
   return <canvas ref={ref} className="h-full w-full" />

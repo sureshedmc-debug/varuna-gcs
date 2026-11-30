@@ -395,13 +395,13 @@ const RadialBlurShader = {
 }
 
 const FinishShader = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uCA: { value: 0 }, uVig: { value: 1 }, uGrain: { value: 0.035 }, uWhite: { value: 0 }, uExposure: { value: 1 }, uScan: { value: new THREE.Vector4() }, uRes: { value: new THREE.Vector2(1, 1) }, tBloom0: { value: null }, tBloom1: { value: null }, tBloom2: { value: null }, uBloomW: { value: new THREE.Vector3() } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uCA: { value: 0 }, uVig: { value: 1 }, uGrain: { value: 0.035 }, uWhite: { value: 0 }, uExposure: { value: 1 }, uScan: { value: new THREE.Vector4() }, uRes: { value: new THREE.Vector2(1, 1) }, uSharp: { value: 0 }, tBloom0: { value: null }, tBloom1: { value: null }, tBloom2: { value: null }, uBloomW: { value: new THREE.Vector3() } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   // Also does the tone mapping + sRGB encode (ACES filmic, as three's OutputPass would),
   // saving one full-screen pass per frame.
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse, tBloom0, tBloom1, tBloom2; uniform vec3 uBloomW;
-    uniform float uTime, uCA, uVig, uGrain, uWhite, uExposure; uniform vec4 uScan; uniform vec2 uRes; varying vec2 vUv;
+    uniform float uTime, uCA, uVig, uGrain, uWhite, uExposure, uSharp; uniform vec4 uScan; uniform vec2 uRes; varying vec2 vUv;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     vec3 vrRrtOdt(vec3 v){ vec3 a = v * (v + 0.0245786) - 0.000090537; vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081; return a / b; }
     vec3 vrAces(vec3 color){
@@ -417,7 +417,18 @@ const FinishShader = {
       if (uCA > 0.0001) {
         vec2 off = c * uCA;
         col = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
-      } else col = texture2D(tDiffuse, vUv).rgb;
+      } else {
+        col = texture2D(tDiffuse, vUv).rgb;
+        // Drawn below the screen's resolution (adaptRes): sharpen back the edges the
+        // up-scale softens. Unsharp mask held inside the neighbours' range: no halos.
+        if (uSharp > 0.001) {
+          vec2 px = 1.0 / uRes;
+          vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb, s = texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb;
+          vec3 e = texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb, w = texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb;
+          vec3 mn = min(col, min(min(n, s), min(e, w))), mx = max(col, max(max(n, s), max(e, w)));
+          col = clamp(col + (col - (n + s + e + w) * 0.25) * uSharp, mn, mx);
+        }
+      }
       col += texture2D(tBloom0, vUv).rgb * uBloomW.x + texture2D(tBloom1, vUv).rgb * uBloomW.y + texture2D(tBloom2, vUv).rgb * uBloomW.z;
       col = vrToSRGB(vrAces(col));
       float v = smoothstep(0.92, 0.22, length(c * vec2(1.0, 0.82)));
@@ -474,12 +485,11 @@ export function createDroneIntro(container, { onReveal, onFrame, reducedMotion =
 
   const W = () => container.clientWidth || window.innerWidth
   const H = () => container.clientHeight || window.innerHeight
-  // Render scale adapts at runtime (see adaptRes) to hold the display's refresh rate.
-  // Start at the screen's real pixel density (pin-sharp on 1080p, 1440p and 4K
-  // panels alike) and supersample above it when the GPU has headroom.
+  // Render scale adapts at runtime (see adaptRes) to hold the display's refresh
+  // rate. Start at the screen's real pixel density, never above it: supersampling
+  // (up to 1.35x before 2026-12-02) nearly doubled the pixels for no visible gain.
   const nativePr = Math.max(1, window.devicePixelRatio || 1)
-  // the Home banner shares the GPU with the page around it: no supersampling
-  const maxPr = hero ? nativePr : Math.min(nativePr * 1.35, 3)
+  const maxPr = nativePr
   const minPr = (hero ? 0.5 : 0.6) * nativePr
   let dpr = nativePr
   const getPr = () => dpr
@@ -721,12 +731,18 @@ export function createDroneIntro(container, { onReveal, onFrame, reducedMotion =
     composer.setSize(w, h)
     river.resize(w, h)
     finish.uniforms.uRes.value.set(w * dpr, h * dpr)
+    // none at native resolution, ~0.35 at 0.8x, up to 0.8 at the floor
+    finish.uniforms.uSharp.value = Math.min(0.8, Math.max(0, (nativePr / dpr - 1) * 1.4))
   }
   resize()
   window.addEventListener('resize', resize)
 
   // Dynamic resolution: learn the display's frame interval (60/100/120/144 Hz…),
   // drop render scale fast when frames run long, creep back up when there's headroom.
+  // (2026-12-02: tried holding full native resolution instead; on the Iris Xe
+  // that pinned the GPU at 85-93% and fell to 43-50 fps, while this settles at
+  // 0.8-0.97x native and holds ~58 fps at ~50% GPU. The finish pass sharpens
+  // whatever is drawn below native, so the picture stays crisp.)
   const perf = { refresh: 1 / 60, ema: 1 / 60, slow: 0, fast: 0, settle: 0.6 }
   function adaptRes(rawDt) {
     if (rawDt <= 0 || rawDt > 0.25) return
@@ -1090,6 +1106,7 @@ export function createDroneIntro(container, { onReveal, onFrame, reducedMotion =
     t += dt
     if (g >= 0) g += dt
     update(dt)
+    river.renderMirror(renderer, camera)
     composer.render()
     if (!revealed && g >= R.reveal) {
       revealed = true
@@ -1101,7 +1118,16 @@ export function createDroneIntro(container, { onReveal, onFrame, reducedMotion =
 
   function tick(now) {
     if (disposed || revealed) return
+    // Window minimised or hidden: stop drawing (onVisibility picks it up again).
+    if (document.hidden) {
+      raf = 0
+      return
+    }
     raf = requestAnimationFrame(tick)
+    // At most ~60 frames a second: on a 120/144 Hz screen every other refresh is
+    // skipped, which the slow hover can't show but the GPU would pay for. (A 60 Hz
+    // screen's frames are ~16.7 ms apart, well clear of this 13 ms floor.)
+    if (now - last < 13) return
     const raw = (now - last) / 1000
     const dt = Math.min(0.05, raw)
     last = now
@@ -1115,6 +1141,13 @@ export function createDroneIntro(container, { onReveal, onFrame, reducedMotion =
   }
 
   let disposed = false
+  let paused = false // setActive(false): the Home banner scrolled out of view
+  const onVisibility = () => {
+    if (document.hidden || disposed || revealed || paused || raf || reducedMotion || !last) return
+    last = performance.now()
+    raf = requestAnimationFrame(tick)
+  }
+  document.addEventListener('visibilitychange', onVisibility)
   let detach
   if (reducedMotion) {
     // One still frame: powered, lights on, hovering. No flight, no flash.
@@ -1122,6 +1155,7 @@ export function createDroneIntro(container, { onReveal, onFrame, reducedMotion =
     powerAt = beamsAt = 0
     const still = () => {
       update(0)
+      river.renderMirror(renderer, camera)
       composer.render()
     }
     still()
@@ -1166,6 +1200,7 @@ export function createDroneIntro(container, { onReveal, onFrame, reducedMotion =
     /** Pause / resume the live loop (the Home banner stops while it's scrolled out of view). */
     setActive(on) {
       if (disposed || revealed || reducedMotion) return
+      paused = !on
       if (!on) {
         cancelAnimationFrame(raf)
         raf = 0
@@ -1198,6 +1233,7 @@ export function createDroneIntro(container, { onReveal, onFrame, reducedMotion =
       cancelAnimationFrame(raf)
       raf = 0
       detach()
+      document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('resize', resize)
       scene.traverse((o) => {
         if (o.geometry) o.geometry.dispose()

@@ -27,7 +27,6 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 
 import java.io.BufferedReader;
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -48,27 +47,24 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Everything the phone does on the boat, kept running in the background:
+ * VARUNA Boat Link 4.1 (2026-12-03): the phone on the boat, on the Pixhawk's USB (OTG).
+ * With a USB OTG hub the boat ESP32 is on it too (LED + buzzer relay, turbidity probe):
+ * see Esp32Link. Its data and commands: http://<phone>:8080/esp32.json, /esp32/alert?ms=8000,
+ * /esp32/on, /esp32/off.
  *
- *  - The boat's brain on USB (OTG) <-> TCP port 5760 on Wi-Fi (the laptop's boat
- *    program connects here). Up to 4 connections. The brain is the VARUNA air-boat
- *    brain on an Arduino UNO R4 (boat-r4/), or a Pixhawk - both speak MAVLink alike.
- *  - The phone's GPS -> the brain as GPS_INPUT. For the UNO R4 the phone is also
- *    the compass: its heading goes in GPS_INPUT's yaw field, 10 times a second,
- *    with the position carried forward between fixes; and the heading with the
- *    gyro's turn rate as ATTITUDE, 50 times a second (the brain's heading loop). (A Pixhawk gets the GPS
- *    fixes as before, without a heading: it has its own compass.)
- *  - The back camera as MJPEG on http://<phone>:8080/video (the boat program's camera).
- *  - The trained AI captain (assets/captain.bin). WATCH ONLY by default: 20 times a second
- *    it works out what it would do and shows it (screen, /status.json, /captain.json, a
- *    CSV log). FULL CONTROL is switched on only on this phone's screen (never over Wi-Fi),
- *    is off again at every start, and drives the VARUNA brain like the laptop does
- *    (MANUAL + RC override of steering and throttle) only while it is armed, GPS and
- *    compass are good and it stays near home. The FS-i6 (SwD up = MANUAL) always wins in
- *    the brain; any doubt -> back to watch only and HOLD. The laptop can tell it what the
- *    camera AI saw with POST /captain/world (see CaptainPilot.World).
+ *  - The phone's GPS -> the Pixhawk as GPS_INPUT (the Pixhawk has no GPS of its own;
+ *    GPS_TYPE = 14 MAV). It has its own compass.
+ *  - The Pixhawk's MAVLink <-> TCP port 5760 on Wi-Fi / Tailscale: the laptop's boat
+ *    hub (and Mission Planner, if wanted) connects here. Up to 4 connections.
+ *  - SAFETY: a laptop RC override (stick command) only reaches the Pixhawk while the
+ *    FS-i6's CH6 switch is DOWN (read from the Pixhawk's RC_CHANNELS). CH6 UP, or no
+ *    fresh RC_CHANNELS, and the phone drops it and hands the sticks back at once.
+ *  - Laptop link lost while the Pixhawk is in GUIDED (driven by the laptop) -> HOLD.
+ *    AUTO missions go on: the Pixhawk drives those by itself.
+ *  - The back camera as MJPEG on http://<phone>:8080/video, only while somebody watches.
  *
  * Every part starts again by itself: Pixhawk unplugged and plugged back, Wi-Fi
  * dropped, laptop reconnecting, camera lost.
@@ -76,6 +72,10 @@ import java.util.concurrent.TimeUnit;
 public class LinkService extends Service {
     static final int MAV_PORT = 5760, HTTP_PORT = 8080, BAUD = 115200;
     static final int GPS_SYS = 254, GPS_COMP = 220;     // our id on the Pixhawk's link (220 = GPS)
+    static final int GCS_SYS = 255, PHONE_COMP = 191;   // RC override release: ArduPilot only takes it from SYSID_MYGCS
+    static final int PILOT_SWITCH_US = 1230;            // CH6 at or below this = UP = the pilot (MODE1 range)
+    static final long RC_FRESH_MS = 1500;
+    static final long WATCHDOG_MS = 6000;
     private static final String CHANNEL = "link";
 
     static volatile LinkService instance;
@@ -85,6 +85,8 @@ public class LinkService extends Service {
     private WifiManager.WifiLock wifiLock;
     private UsbManager usbManager;
     private volatile UsbSerial usb;
+    volatile Esp32Link esp32;
+    private long lastEspPermissionAsk;
     private final BlockingQueue<byte[]> toPixhawk = new ArrayBlockingQueue<>(512);
     private final List<Client> clients = new CopyOnWriteArrayList<>();
     private ServerSocket mavServer, httpServer;
@@ -92,76 +94,48 @@ public class LinkService extends Service {
     private LocationManager locationManager;
     private HandlerThread gpsThread;
     private final Mav.Splitter fromPixhawk = new Mav.Splitter();
-    private int gpsSeq;
-    private Compass compass;
-    FlightLog log;                                      // every frame to / from the brain (.tlog)
-    // Arduino (UNO R4 boat brain) USB vendor ids; anything else is treated as a Pixhawk.
-    static final int VID_ARDUINO = 0x2341, VID_ARDUINO_ORG = 0x2A03;
-    volatile boolean brainR4;
-    volatile String brainName = "boat brain";
-    static final long NAV_PERIOD_MS = 100;       // GPS_INPUT + heading to the UNO R4: 10 Hz
-    static final long ATT_PERIOD_MS = 20;        // ATTITUDE (heading + gyro) to the UNO R4: 50 Hz
-    static final long FIX_STALE_MS = 2500;       // older fix: tell the brain "no fix" (it stops)
+    private int gpsSeq, cmdSeq;
+    private long lastPermissionAsk, lastRateAsk, lastReleaseAt;
+    private final AtomicInteger viewers = new AtomicInteger();
+    private volatile long lastViewerMs;
+    private final long startedMs = SystemClock.elapsedRealtime();
 
-    // ---- status (read by the screen and /status.json)
-    volatile String usbState = "looking for the boat brain";
+    // ---- status (the screen and /status.json)
+    volatile String usbState = "looking for the Pixhawk";
     volatile long lastHeartbeat, bytesIn, bytesOut;
     volatile String fcMode = "-";
     volatile boolean fcArmed;
-    volatile int fcGpsFix = -1, fcGpsSats = -1;
+    volatile int fcSys = 1, fcGpsFix = -1, fcGpsSats = -1;
+    volatile float fcSpeed = Float.NaN, fcBattV = Float.NaN;
+    volatile int fcBattPct = -1;
+    volatile double fcLat = Double.NaN, fcLng = Double.NaN;
+    volatile int rcCh6 = 0, rcCount = -1;
+    volatile long rcAt;
+    volatile long overridesPassed, overridesBlocked;
     volatile String gpsState = "waiting for GPS";
     volatile Location lastFix;
-    volatile int satsUsed = -1, satsSeen = -1;
+    volatile int satsUsed = -1;
     volatile long gpsSent, lastGpsSent;
-    private long lastPermissionAsk;
-    // Pixhawk telemetry (read from the USB stream, shown on the phone and in /status.json)
-    volatile int fcSys = 1, fcSysStatus = -1;
-    volatile float fcSpeed = Float.NaN, fcAlt = Float.NaN, fcBattV = Float.NaN;
-    volatile int fcHeading = -1, fcBattPct = -1, fcThrottle = -1;
-    volatile long fcThrottleAtMs;
-    volatile double fcLat = Double.NaN, fcLng = Double.NaN;
-    private final java.util.ArrayDeque<String> fcWarnings = new java.util.ArrayDeque<>();
-    // Laptop link watchdog: no frame from any laptop for WATCHDOG_MS while the Pixhawk
-    // drives itself (GUIDED / AUTO / RTL) -> the phone switches it to HOLD. Never in MANUAL / ACRO.
-    static final long WATCHDOG_MS = 6000;
-    volatile long lastLaptopFrame;
-    volatile long holdSentAt;
+    volatile long lastLaptopFrame, holdSentAt;
     volatile String watchdogNote = "";
-    private int cmdSeq;
-    // ---- AI captain
-    volatile CaptainPilot pilot;
-    volatile String captainError = "", poolError = "";
-    static final long CAPTAIN_PERIOD_MS = 50;           // 20 Hz, as trained
-    static final float CAPTAIN_MAX_FROM_HOME_M = 60f;   // full control stops (HOLD) beyond this
-    static final long CAPTAIN_MODE_WAIT_MS = 3000;      // MANUAL asked for, not reported yet -> give up
-    // ---- pool mode: the scoop servo (brain output SCOOP_OUT, as the laptop's scoop button)
-    static final int SCOOP_OUT = 2;
-    // ---- one-time setting (asked for 2026-11-28): the captain was trained with the outer motor 30 %
-    // harder in a turn; the brain's MANUAL mix (AB_MAN_DIFF) was 0. Sent once, until the brain confirms.
-    static final String MAN_DIFF_NAME = "AB_MAN_DIFF";
-    static final float MAN_DIFF_WANT = 0.3f;
-    volatile boolean manDiffDone;
-    volatile float manDiffSeen = Float.NaN;
-    private long manDiffSentAt;
-    volatile int scoopLowerUs = 2000, scoopHoldUs = 1250, scoopTipUs = 1000;
-    private int scoopSentUs;
-    private long scoopSentAt;
-    /** Full control asked for on the phone screen (confirmed). Never set over Wi-Fi; false at every start. */
-    volatile boolean captainFull;
-    /** Full control is really driving now (all checks good). */
-    volatile boolean captainDriving;
-    volatile String captainNote = "";
-    private long captainManualAskedAt;
+    private final java.util.ArrayDeque<String> fcWarnings = new java.util.ArrayDeque<>();
+
+    // ---- the AI captain ON THE PHONE (5.0): drives with the laptop and the app off
+    volatile BoatBrain brain;
+    volatile Detector detector;
+    volatile String brainNote = "loading", detectorNote = "loading";
+    volatile long detectFrames;
+    volatile double detectFps;
+    volatile long previewUntil;                         // the screen is open: run the camera AI to show it works
+    private final java.util.ArrayDeque<String> captainLog = new java.util.ArrayDeque<>();
+    private long lastParamAsk;
+    private int paramsGot;
+    static final String[] DRIVE_PARAMS = {"RC1_MIN", "RC1_TRIM", "RC1_MAX", "RC3_TRIM", "RC3_MAX", "FS_THR_VALUE"};
 
     // ------------------------------------------------------------------ lifecycle
     @Override
-    public void onCreate() {
-        super.onCreate();
-        instance = this;
-    }
-
-    @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        instance = this;
         goForeground();
         if (!running) {
             running = true;
@@ -175,49 +149,37 @@ public class LinkService extends Service {
             wifiLock = wm.createWifiLock(mode, "varuna:boatlink");
             wifiLock.acquire();
             usbManager = (UsbManager) getSystemService(USB_SERVICE);
-            File ext = getExternalFilesDir("logs");
-            log = new FlightLog(ext != null ? ext : new File(getFilesDir(), "logs"));
+            esp32 = new Esp32Link(usbManager, this::askEspPermission);
             thread("usb-read", this::usbLoop);
+            thread("esp32", () -> esp32.loop(() -> running));
             thread("usb-write", this::usbWriter);
             thread("mav-server", this::mavServerLoop);
             thread("http-server", this::httpServerLoop);
             thread("watchdog", this::watchdogLoop);
-            thread("nav-out", this::navLoop);
-            thread("att-out", this::attitudeLoop);
-            compass = new Compass(this);
-            compass.start();
+            thread("camera-idle", this::idleLoop);
+            loadBrain();
+            thread("captain", this::captainLoop);
+            thread("camera-ai", this::detectLoop);
             startGps();
-            startCaptain();
-            if (granted(Manifest.permission.CAMERA)) {
-                camera = new CameraStream(this);
-                camera.start();
-            }
-        } else {
-            // Started again (permissions granted since): fill in what was missing.
-            if (camera == null && granted(Manifest.permission.CAMERA)) {
-                camera = new CameraStream(this);
-                camera.start();
-            }
-            if (locationManager == null) startGps();
+        } else if (locationManager == null) {
+            startGps();                                 // location allowed since the first start
         }
         return START_STICKY;
     }
 
     @Override
     public void onDestroy() {
-        if (captainFull || captainDriving) captainStop("Boat Link closing", true);   // before the USB link closes
         running = false;
         closeQuietly(mavServer);
         closeQuietly(httpServer);
         for (Client c : clients) c.close();
         UsbSerial u = usb;
         if (u != null) u.close();
-        if (camera != null) camera.stop();
-        if (compass != null) compass.stop();
+        stopCamera();
         if (locationManager != null) {
             try {
                 locationManager.removeUpdates(gpsListener);
-                if (Build.VERSION.SDK_INT >= 24) locationManager.unregisterGnssStatusCallback(gnssCallback);
+                locationManager.unregisterGnssStatusCallback(gnssCallback);
             } catch (Exception ignored) {
             }
         }
@@ -243,7 +205,7 @@ public class LinkService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL)
                 : new Notification.Builder(this);
         Notification n = b.setContentTitle("VARUNA Boat Link is running")
-                .setContentText("Boat brain, GPS, compass and camera to the laptop")
+                .setContentText("AI captain on the phone; Pixhawk, GPS and camera to the laptop")
                 .setSmallIcon(android.R.drawable.stat_sys_upload)
                 .setContentIntent(open)
                 .setOngoing(true)
@@ -282,31 +244,32 @@ public class LinkService extends Service {
         t.start();
     }
 
-    // ------------------------------------------------------------------ boat brain on USB
-    static boolean isArduino(UsbDevice d) {
-        return d.getVendorId() == VID_ARDUINO || d.getVendorId() == VID_ARDUINO_ORG;
-    }
-
-    /** The boat brain we feed GPS + heading: the UNO R4, or the ESP32 version (CH340 / CP210x). */
-    static boolean isBrain(UsbDevice d) {
-        return isArduino(d) || UsbSerial.isEsp32Bridge(d);
-    }
-
-    /** The UNO R4 brain first (another USB serial gadget on a hub must not win), then any serial device. */
-    private UsbDevice findDevice() {
-        UsbDevice any = null;
-        for (UsbDevice d : usbManager.getDeviceList().values()) {
-            if (!UsbSerial.isSerial(d)) continue;
-            if (isBrain(d)) return d;
-            if (any == null) any = d;
+    private static void closeQuietly(java.io.Closeable c) {
+        try {
+            if (c != null) c.close();
+        } catch (IOException ignored) {
         }
-        return any;
+    }
+
+    // ------------------------------------------------------------------ Pixhawk on USB
+    private UsbDevice findDevice() {
+        for (UsbDevice d : usbManager.getDeviceList().values()) if (UsbSerial.isPixhawk(d)) return d;
+        return null;
+    }
+
+    private void askEspPermission(UsbDevice d) {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastEspPermissionAsk < 15000) return;
+        lastEspPermissionAsk = now;
+        int fl = Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0;
+        Intent i = new Intent("ai.varuna.boatlink.USB_PERMISSION").setPackage(getPackageName());
+        usbManager.requestPermission(d, PendingIntent.getBroadcast(this, 1, i, fl));
     }
 
     private void usbLoop() {
         UsbDevice d = findDevice();
         if (d == null) {
-            usbState = "boat brain not plugged in (USB OTG)";
+            usbState = "Pixhawk not plugged in (USB OTG cable / hub)";
             SystemClock.sleep(1000);
             return;
         }
@@ -330,11 +293,8 @@ public class LinkService extends Service {
             SystemClock.sleep(1500);
             return;
         }
-        brainR4 = isBrain(d);
-        brainName = UsbSerial.isEsp32Bridge(d) ? "ESP32 boat brain" : brainR4 ? "UNO R4 boat brain" : "Pixhawk";
         usb = u;
-        usbState = brainName + " on USB";
-        log.begin();
+        usbState = "Pixhawk on USB";
         byte[] buf = new byte[16384];
         try {
             while (running) {
@@ -347,9 +307,8 @@ public class LinkService extends Service {
                 watchPixhawk(chunk);
             }
         } catch (IOException e) {
-            usbState = brainName + " unplugged - waiting for it";
+            usbState = "Pixhawk unplugged - waiting for it";
         } finally {
-            log.end();
             usb = null;
             u.close();
             toPixhawk.clear();
@@ -370,7 +329,6 @@ public class LinkService extends Service {
             try {
                 u.write(f);
                 bytesOut += f.length;
-                log.add(f);
             } catch (IOException e) {
                 SystemClock.sleep(100);
             }
@@ -386,9 +344,12 @@ public class LinkService extends Service {
         }
     }
 
+    boolean pixhawkTalking() {
+        return usb != null && lastHeartbeat != 0 && SystemClock.elapsedRealtime() - lastHeartbeat < 3000;
+    }
+
     private void watchPixhawk(byte[] chunk) {
         for (byte[] f : fromPixhawk.feed(chunk, 0, chunk.length, SystemClock.elapsedRealtime())) {
-            log.add(f);
             int id = Mav.msgId(f);
             if (id == 0 && Mav.compId(f) == 1) {          // HEARTBEAT from the autopilot
                 ByteBuffer p = Mav.payload(f, 9);
@@ -397,16 +358,28 @@ public class LinkService extends Service {
                 if (type == 6) continue;                // a ground station, not the Pixhawk
                 fcMode = Mav.roverMode(custom);
                 fcArmed = (p.get(6) & 0x80) != 0;
-                fcSysStatus = p.get(7) & 0xff;
                 fcSys = Mav.sysId(f);
+                BoatBrain bb = brain;
+                if (bb != null) bb.setLink(true, fcMode, fcArmed);
+                boolean first = lastHeartbeat == 0 || SystemClock.elapsedRealtime() - lastHeartbeat > 5000;
                 lastHeartbeat = SystemClock.elapsedRealtime();
+                if (first || lastHeartbeat - lastRateAsk > 10000) askRates();
             } else if (Mav.compId(f) != 1) {
                 continue;                               // only the autopilot's own reports below
+            } else if (id == Mav.RC_CHANNELS_ID) {      // RC_CHANNELS: the CH6 switch (who drives)
+                ByteBuffer p = Mav.payload(f, 42);
+                rcCh6 = p.getShort(4 + 5 * 2) & 0xffff;
+                rcCount = p.get(40) & 0xff;
+                rcAt = SystemClock.elapsedRealtime();
+                BoatBrain bb = brain;
+                if (bb != null) bb.feedRc(rcAt / 1000.0, p.getShort(4 + 2 * 2) & 0xffff, rcCh6, rcCount);
             } else if (id == 24) {                      // GPS_RAW_INT
                 ByteBuffer p = Mav.payload(f, 30);
                 fcGpsFix = p.get(28) & 0xff;
                 int s = p.get(29) & 0xff;
                 fcGpsSats = s == 255 ? 0 : s;
+                BoatBrain bb = brain;
+                if (bb != null) bb.feedFix(fcGpsFix);
             } else if (id == 33) {                      // GLOBAL_POSITION_INT
                 ByteBuffer p = Mav.payload(f, 28);
                 int lat = p.getInt(4), lon = p.getInt(8);
@@ -414,31 +387,42 @@ public class LinkService extends Service {
                     fcLat = lat / 1e7;
                     fcLng = lon / 1e7;
                 }
-                fcAlt = p.getInt(16) / 1000f;
-            } else if (id == Mav.PARAM_VALUE_ID) {      // PARAM_VALUE: the brain confirming a setting
-                ByteBuffer p = Mav.payload(f, 25);
-                byte[] nb = new byte[16];
-                for (int i = 0; i < 16; i++) nb[i] = p.get(8 + i);
-                String name = new String(nb, StandardCharsets.US_ASCII).trim().replace("\0", "");
-                if (name.equals(MAN_DIFF_NAME)) {
-                    float v = p.getFloat(0);
-                    manDiffSeen = v;
-                    if (Math.abs(v - MAN_DIFF_WANT) < 0.005f && !manDiffDone) {
-                        manDiffDone = true;
-                        getSharedPreferences("pool", MODE_PRIVATE).edit().putBoolean("man_diff_done", true).apply();
-                    }
-                }
+                BoatBrain bb = brain;
+                if (bb != null) bb.feedGps(SystemClock.elapsedRealtime() / 1000.0, fcGpsFix, fcLat, fcLng,
+                        p.getShort(20) / 100.0, p.getShort(22) / 100.0);
             } else if (id == 74) {                      // VFR_HUD
                 ByteBuffer p = Mav.payload(f, 20);
                 fcSpeed = p.getFloat(4);
-                fcHeading = p.getShort(16);
-                fcThrottle = p.getShort(18) & 0xffff;
-                fcThrottleAtMs = SystemClock.elapsedRealtime();
+                BoatBrain bb = brain;
+                if (bb != null) bb.feedCompass(p.getShort(16));
             } else if (id == 1) {                       // SYS_STATUS
                 ByteBuffer p = Mav.payload(f, 31);
                 int mv = p.getShort(14) & 0xffff;
                 fcBattV = mv == 0xffff || mv == 0 ? Float.NaN : mv / 1000f;
                 fcBattPct = p.get(30);
+                BoatBrain bb = brain;
+                if (bb != null) bb.feedBattery(fcBattPct);
+            } else if (id == 30) {                      // ATTITUDE: the gyro the pool captain steers by
+                ByteBuffer p = Mav.payload(f, 28);
+                BoatBrain bb = brain;
+                if (bb != null) bb.feedAttitude(SystemClock.elapsedRealtime() / 1000.0, p.getInt(0) & 0xffffffffL, p.getFloat(24));
+            } else if (id == 27) {                      // RAW_IMU: the accelerometer = the wall guard's bump sensor
+                ByteBuffer p = Mav.payload(f, 26);
+                BoatBrain bb = brain;
+                if (bb != null) bb.feedImu(SystemClock.elapsedRealtime() / 1000.0, p.getShort(8), p.getShort(10));
+            } else if (id == 22) {                      // PARAM_VALUE: the stick calibration
+                ByteBuffer p = Mav.payload(f, 25);
+                byte[] nm = new byte[16];
+                p.position(8);
+                p.get(nm);
+                int len = 0;
+                while (len < 16 && nm[len] != 0) len++;
+                String name = new String(nm, 0, len, StandardCharsets.US_ASCII);
+                BoatBrain bb = brain;
+                for (String want : DRIVE_PARAMS) if (want.equals(name) && bb != null) {
+                    bb.feedParam(name, p.getFloat(0));
+                    paramsGot |= 1 << java.util.Arrays.asList(DRIVE_PARAMS).indexOf(name);
+                }
             } else if (id == 253) {                     // STATUSTEXT
                 ByteBuffer p = Mav.payload(f, 51);
                 int sev = p.get(0) & 0xff;
@@ -459,23 +443,240 @@ public class LinkService extends Service {
         }
     }
 
+    /** What this phone itself needs from the Pixhawk (whatever the laptop asks for). */
+    private void askRates() {
+        lastRateAsk = SystemClock.elapsedRealtime();
+        int[][] want = {{65, 100000}, {24, 1000000}, {33, 200000}, {1, 1000000}, {74, 200000},
+                {30, 40000}, {27, 25000}};                 // + ATTITUDE 25 Hz, RAW_IMU 40 Hz: the phone's captain
+        for (int[] w : want) {
+            byte[] p = Mav.commandLongPayload(Mav.MAV_CMD_SET_MESSAGE_INTERVAL, fcSys, 1, w[0], w[1]);
+            sendToPixhawk(Mav.frame2(cmdSeq++ & 0xff, GPS_SYS, 190, Mav.COMMAND_LONG_ID, Mav.COMMAND_LONG_CRC_EXTRA, p));
+        }
+    }
+
+    // ------------------------------------------------------------------ the FS-i6 always wins
+    /** A laptop stick command may go to the Pixhawk only with CH6 DOWN (AI) and fresh RC data. */
+    boolean overrideAllowed() {
+        return rcAt != 0 && SystemClock.elapsedRealtime() - rcAt < RC_FRESH_MS && rcCount > 0
+                && rcCh6 > PILOT_SWITCH_US && rcCh6 != 65535;
+    }
+
+    /** Hand CH1 / CH3 / CH5 back to the receiver (sent as the GCS: ArduPilot takes overrides only from it). */
+    private void releaseSticks() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastReleaseAt < 300) return;
+        lastReleaseAt = now;
+        byte[] p = Mav.rcOverridePayload(fcSys, 1, Mav.RC_RELEASE, Mav.RC_IGNORE, Mav.RC_RELEASE, Mav.RC_IGNORE,
+                Mav.RC_RELEASE, Mav.RC_IGNORE, Mav.RC_IGNORE, Mav.RC_IGNORE);
+        sendToPixhawk(Mav.frame2(cmdSeq++ & 0xff, GCS_SYS, PHONE_COMP, Mav.RC_OVERRIDE_ID, Mav.RC_OVERRIDE_CRC_EXTRA, p));
+    }
+
+    private void fromLaptop(byte[] f) {
+        if (Mav.msgId(f) == Mav.RC_OVERRIDE_ID) {
+            ByteBuffer p = Mav.payload(f, 18);
+            boolean takes = false;                      // does it set (not release / ignore) any channel?
+            for (int i = 0; i < 8; i++) {
+                int v = p.getShort(i * 2) & 0xffff;
+                if (v != Mav.RC_IGNORE && v != Mav.RC_RELEASE) takes = true;
+            }
+            if (takes && !overrideAllowed()) {
+                overridesBlocked++;
+                releaseSticks();
+                return;
+            }
+            if (takes) {
+                overridesPassed++;
+                BoatBrain bb = brain;
+                if (bb != null) bb.laptopDriving(SystemClock.elapsedRealtime() / 1000.0);
+            }
+        }
+        sendToPixhawk(f);
+        lastLaptopFrame = SystemClock.elapsedRealtime();
+    }
+
+    // ------------------------------------------------------------------ the AI captain on the phone
+    private void loadBrain() {
+        if (brain != null) return;
+        Captain pool = null, river = null;
+        StringBuilder err = new StringBuilder();
+        try (java.io.InputStream in = getAssets().open("captain_pool_twin.bin")) {
+            pool = Captain.load(in);
+        } catch (Exception e) {
+            err.append("pool captain: ").append(e.getMessage()).append(". ");
+        }
+        try (java.io.InputStream in = getAssets().open("captain_twin.bin")) {
+            river = Captain.load(in);
+        } catch (Exception e) {
+            err.append("river captain: ").append(e.getMessage()).append(". ");
+        }
+        if (pool == null && river == null) {
+            brainNote = "no captain could be loaded: " + err;
+            return;
+        }
+        BoatBrain b = new BoatBrain(pool, river);
+        android.content.SharedPreferences sp = getSharedPreferences("captain", MODE_PRIVATE);
+        b.place = sp.getString("place", "pool");
+        b.enabled = sp.getBoolean("enabled", true);
+        brain = b;
+        brainNote = err.length() == 0 ? "ready" : err.toString();
+        new Thread(() -> {
+            try {
+                detector = new Detector(this);
+                detectorNote = "ready";
+            } catch (Throwable e) {
+                detectorNote = "the camera AI could not start: " + e;
+            }
+        }, "detector-load").start();
+    }
+
+    void setCaptainPlace(String place) {
+        BoatBrain b = brain;
+        if (b == null) return;
+        b.place = place;
+        getSharedPreferences("captain", MODE_PRIVATE).edit().putString("place", place).apply();
+    }
+
+    void setCaptainEnabled(boolean on) {
+        BoatBrain b = brain;
+        if (b == null) return;
+        b.enabled = on;
+        getSharedPreferences("captain", MODE_PRIVATE).edit().putBoolean("enabled", on).apply();
+    }
+
+    /** The captain needs the camera: it has the boat (or the screen is showing the camera AI). */
+    private boolean cameraWanted() {
+        BoatBrain b = brain;
+        return (b != null && b.session) || SystemClock.elapsedRealtime() < previewUntil;
+    }
+
+    /** 20 times a second: the captain's tick -> stick commands (as the GCS) and mode changes. */
+    private void captainLoop() {
+        long next = SystemClock.elapsedRealtime();
+        while (running) {
+            next += 50;
+            BoatBrain b = brain;
+            if (b != null) {
+                long nowMs = SystemClock.elapsedRealtime();
+                b.setLink(pixhawkTalking(), fcMode, fcArmed);
+                BoatBrain.Out o = b.tick(nowMs / 1000.0);
+                if (o.any() && usb != null) {
+                    int[] ch = new int[8];
+                    for (int i = 0; i < 8; i++) ch[i] = o.ch[i] < 0 ? Mav.RC_IGNORE : o.ch[i];
+                    byte[] p = Mav.rcOverridePayload(fcSys, 1, ch);
+                    sendToPixhawk(Mav.frame2(cmdSeq++ & 0xff, GCS_SYS, PHONE_COMP, Mav.RC_OVERRIDE_ID, Mav.RC_OVERRIDE_CRC_EXTRA, p));
+                }
+                if (o.mode != null && usb != null) {
+                    int m = "MANUAL".equals(o.mode) ? 0 : Mav.ROVER_HOLD;
+                    byte[] p = Mav.commandLongPayload(Mav.MAV_CMD_DO_SET_MODE, fcSys, 1, 1f, m);
+                    sendToPixhawk(Mav.frame2(cmdSeq++ & 0xff, GPS_SYS, 190, Mav.COMMAND_LONG_ID, Mav.COMMAND_LONG_CRC_EXTRA, p));
+                }
+                for (String ev : b.takeEvents()) {
+                    synchronized (captainLog) {
+                        captainLog.addLast(new java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date()) + " " + ev);
+                        while (captainLog.size() > 6) captainLog.removeFirst();
+                    }
+                }
+                askDriveParams(nowMs);
+            }
+            long wait = next - SystemClock.elapsedRealtime();
+            if (wait > 0) SystemClock.sleep(wait);
+            else if (wait < -1000) next = SystemClock.elapsedRealtime();
+        }
+    }
+
+    /** The stick calibration, so a stick command means what the FS-i6's stick means (asked until known). */
+    private void askDriveParams(long nowMs) {
+        if (!pixhawkTalking() || paramsGot == (1 << DRIVE_PARAMS.length) - 1 || nowMs - lastParamAsk < 3000) return;
+        lastParamAsk = nowMs;
+        for (int i = 0; i < DRIVE_PARAMS.length; i++) {
+            if ((paramsGot & (1 << i)) != 0) continue;
+            ByteBuffer p = ByteBuffer.allocate(20).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            p.putShort((short) -1);                         // param_index -1: by name
+            p.put((byte) fcSys);
+            p.put((byte) 1);
+            byte[] nm = DRIVE_PARAMS[i].getBytes(StandardCharsets.US_ASCII);
+            p.put(nm, 0, Math.min(16, nm.length));
+            sendToPixhawk(Mav.frame2(cmdSeq++ & 0xff, GPS_SYS, 190, 20, 214, p.array()));
+        }
+    }
+
+    /** The camera AI: frames -> plastic boxes -> the captain (only while it needs them). */
+    private void detectLoop() {
+        BoatBrain b = brain;
+        Detector d = detector;
+        if (b == null || d == null || !cameraWanted() || !granted(Manifest.permission.CAMERA)) {
+            SystemClock.sleep(300);
+            return;
+        }
+        CameraStream c = camera();
+        if (c == null) return;
+        long[] seq = {0};
+        long last = 0, t0 = SystemClock.elapsedRealtime(), n = 0;
+        while (running && cameraWanted()) {
+            lastViewerMs = SystemClock.elapsedRealtime();
+            byte[] f;
+            try {
+                f = c.next(last, 2000, seq);
+            } catch (InterruptedException e) {
+                return;
+            }
+            if (f == null) {
+                if (camera != c) return;                    // reopened: start again
+                continue;
+            }
+            last = seq[0];
+            long grabbed = SystemClock.elapsedRealtime();
+            List<float[]> boxes;
+            try {
+                boxes = d.detect(f);
+            } catch (Exception e) {
+                detectorNote = "camera AI error: " + e.getMessage();
+                SystemClock.sleep(500);
+                continue;
+            }
+            long done = SystemClock.elapsedRealtime();
+            b.seen(done / 1000.0, boxes, (done - grabbed) / 1000.0 + 0.03);
+            detectFrames++;
+            n++;
+            if (done - t0 > 3000) {
+                detectFps = n * 1000.0 / (done - t0);
+                t0 = done;
+                n = 0;
+            }
+            detectorNote = "ready";
+        }
+    }
+
+    String captainText() {
+        BoatBrain b = brain;
+        StringBuilder s = new StringBuilder();
+        if (b == null) return "AI CAPTAIN (on this phone): " + brainNote;
+        s.append(b.screenText());
+        Detector d = detector;
+        s.append("\n  camera AI: ");
+        if (d == null) s.append(detectorNote);
+        else if (!cameraWanted()) s.append("ready (runs when the captain has the boat)");
+        else s.append(String.format(Locale.US, "%d plastic in view (best %.2f), %d ms a picture, %.1f a second",
+                    d.lastCount, d.lastBest, d.lastMs, detectFps));
+        if (paramsGot != (1 << DRIVE_PARAMS.length) - 1 && pixhawkTalking()) s.append("\n  reading the stick calibration from the Pixhawk...");
+        synchronized (captainLog) {
+            for (String e : captainLog) s.append("\n  ").append(e);
+        }
+        return s.toString();
+    }
+
     // ------------------------------------------------------------------ laptop link watchdog
     private void watchdogLoop() {
         SystemClock.sleep(500);
         if (!pixhawkTalking()) return;
         long now = SystemClock.elapsedRealtime();
-        boolean selfDriving = "GUIDED".equals(fcMode) || "AUTO".equals(fcMode) || "RTL".equals(fcMode)
-                || "SMART_RTL".equals(fcMode);
         long quiet = lastLaptopFrame == 0 ? Long.MAX_VALUE : now - lastLaptopFrame;
-        if (selfDriving && quiet > WATCHDOG_MS) {
-            if (now - holdSentAt > 2000) {              // until the Pixhawk reports HOLD
-                holdSentAt = now;
-                byte[] p = Mav.commandLongPayload(Mav.MAV_CMD_DO_SET_MODE, fcSys, 1, 1f, Mav.ROVER_HOLD);
-                sendToPixhawk(Mav.frame2(cmdSeq++ & 0xff, GPS_SYS, 190, Mav.COMMAND_LONG_ID,
-                        Mav.COMMAND_LONG_CRC_EXTRA, p));
-                watchdogNote = new java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date())
-                        + " laptop link lost in " + fcMode + " - HOLD sent";
-            }
+        if ("GUIDED".equals(fcMode) && quiet > WATCHDOG_MS && now - holdSentAt > 2000) {
+            holdSentAt = now;
+            byte[] p = Mav.commandLongPayload(Mav.MAV_CMD_DO_SET_MODE, fcSys, 1, 1f, Mav.ROVER_HOLD);
+            sendToPixhawk(Mav.frame2(cmdSeq++ & 0xff, GPS_SYS, 190, Mav.COMMAND_LONG_ID, Mav.COMMAND_LONG_CRC_EXTRA, p));
+            watchdogNote = new java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date())
+                    + " laptop link lost in GUIDED - HOLD sent";
         }
     }
 
@@ -489,9 +690,7 @@ public class LinkService extends Service {
                 Socket s = ss.accept();
                 s.setTcpNoDelay(true);
                 s.setKeepAlive(true);
-                if (clients.size() >= 4) {               // too many: drop the oldest
-                    clients.get(0).close();
-                }
+                if (clients.size() >= 4) clients.get(0).close();   // too many: drop the oldest
                 Client c = new Client(s);
                 clients.add(c);
                 c.start();
@@ -504,7 +703,6 @@ public class LinkService extends Service {
     /** One laptop connection: frames in -> Pixhawk; Pixhawk bytes -> out, never blocking the USB reader. */
     private final class Client {
         final Socket sock;
-        final String who;
         final BlockingQueue<byte[]> out = new ArrayBlockingQueue<>(256);
         final Mav.Splitter split = new Mav.Splitter();
         volatile boolean open = true;
@@ -512,7 +710,6 @@ public class LinkService extends Service {
 
         Client(Socket s) {
             sock = s;
-            who = s.getInetAddress().getHostAddress();
         }
 
         void start() {
@@ -537,10 +734,7 @@ public class LinkService extends Service {
             try (InputStream in = sock.getInputStream()) {
                 int n;
                 while (open && (n = in.read(buf)) > 0) {
-                    for (byte[] f : split.feed(buf, 0, n, SystemClock.elapsedRealtime())) {
-                        sendToPixhawk(f);
-                        lastLaptopFrame = SystemClock.elapsedRealtime();
-                    }
+                    for (byte[] f : split.feed(buf, 0, n, SystemClock.elapsedRealtime())) fromLaptop(f);
                 }
             } catch (IOException ignored) {
             } finally {
@@ -558,8 +752,7 @@ public class LinkService extends Service {
                         lastOk = SystemClock.elapsedRealtime();
                         continue;
                     }
-                    // Send what's queued together: fewer, bigger Wi-Fi packets.
-                    int n = 0;
+                    int n = 0;                          // send what's queued together: fewer Wi-Fi packets
                     byte[] c = first;
                     while (c != null) {
                         if (n + c.length > batch.length) {
@@ -615,20 +808,19 @@ public class LinkService extends Service {
         }
     };
 
-    private final GnssStatus.Callback gnssCallback = Build.VERSION.SDK_INT >= 24 ? new GnssStatus.Callback() {
+    private final GnssStatus.Callback gnssCallback = new GnssStatus.Callback() {
         @Override
         public void onSatelliteStatusChanged(GnssStatus status) {
             int used = 0;
             for (int i = 0; i < status.getSatelliteCount(); i++) if (status.usedInFix(i)) used++;
             satsUsed = used;
-            satsSeen = status.getSatelliteCount();
         }
-    } : null;
+    };
 
     @SuppressLint("MissingPermission")
     private void startGps() {
         if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) {
-            gpsState = "no location permission";
+            gpsState = "no location permission (allow it in the app)";
             return;
         }
         locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
@@ -641,7 +833,7 @@ public class LinkService extends Service {
             }
             locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 200, 0f, gpsListener,
                     gpsThread.getLooper());
-            if (Build.VERSION.SDK_INT >= 24) locationManager.registerGnssStatusCallback(gnssCallback, h);
+            locationManager.registerGnssStatusCallback(gnssCallback, h);
         } catch (Exception e) {
             gpsState = "GPS: " + e.getMessage();
         }
@@ -651,17 +843,14 @@ public class LinkService extends Service {
         lastFix = loc;
         float acc = loc.hasAccuracy() ? loc.getAccuracy() : 99f;
         gpsState = String.format(Locale.US, "fix, %.1f m accuracy", acc);
-        if (compass != null) compass.setPosition(loc.getLatitude(), loc.getLongitude(),
-                loc.hasAltitude() ? loc.getAltitude() : 0, loc.getTime());
-        if (brainR4) return;                    // the UNO R4 gets GPS + heading from navLoop()
-        sendGpsInput(loc, 0, 0);
+        sendGpsInput(loc);
     }
 
-    /** GPS_INPUT for this fix, its position carried forward `aheadMs`, with the heading (cdeg, 0 = none). */
-    private void sendGpsInput(Location loc, long aheadMs, int yawCdeg) {
+    /** GPS_INPUT for this fix (no heading: the Pixhawk has its own compass). */
+    private void sendGpsInput(Location loc) {
         float acc = loc.hasAccuracy() ? loc.getAccuracy() : 99f;
         // GPS time (GPS_INPUT wants GPS week + ms of week; GPS = UTC + 18 s leap seconds).
-        long gpsMs = loc.getTime() + aheadMs - 315964800000L + 18000L;
+        long gpsMs = loc.getTime() - 315964800000L + 18000L;
         int week = (int) (gpsMs / 604800000L);
         long weekMs = gpsMs % 604800000L;
         int ignore = Mav.IGNORE_VEL_VERT | Mav.IGNORE_VERTICAL_ACCURACY;
@@ -670,11 +859,8 @@ public class LinkService extends Service {
             double b = Math.toRadians(loc.getBearing());
             vn = (float) (loc.getSpeed() * Math.cos(b));
             ve = (float) (loc.getSpeed() * Math.sin(b));
-        } else if (loc.hasSpeed() && loc.getSpeed() < 0.2f) {
-            vn = 0;                                     // standing still
-            ve = 0;
-        } else {
-            ignore |= Mav.IGNORE_VEL_HORIZ;
+        } else if (!(loc.hasSpeed() && loc.getSpeed() < 0.2f)) {
+            ignore |= Mav.IGNORE_VEL_HORIZ;             // (standing still = 0, 0)
         }
         float speedAcc = 0;
         if (Build.VERSION.SDK_INT >= 26 && loc.hasSpeedAccuracy()) speedAcc = loc.getSpeedAccuracyMetersPerSecond();
@@ -685,16 +871,9 @@ public class LinkService extends Service {
         float hdop = Math.max(0.7f, acc / 5f);
         int sats = satsUsed >= 0 ? satsUsed : (acc < 10 ? 10 : 6);
         int fix = acc <= 50 ? 3 : 2;
-        double lat = loc.getLatitude(), lon = loc.getLongitude();
-        if (aheadMs > 0 && (ignore & Mav.IGNORE_VEL_HORIZ) == 0) {
-            // Carried forward at the fix's own velocity (the phone gives a fix about once a second).
-            double t = aheadMs / 1000.0;
-            lat += vn * t / 6378137.0 * 180 / Math.PI;
-            lon += ve * t / (6378137.0 * Math.cos(Math.toRadians(lat))) * 180 / Math.PI;
-        }
-        byte[] payload = Mav.gpsInputPayload((loc.getTime() + aheadMs) * 1000L, 0, ignore, weekMs, week, fix,
-                (int) Math.round(lat * 1e7), (int) Math.round(lon * 1e7),
-                (float) alt, hdop, hdop * 1.5f, vn, ve, 0f, speedAcc, acc, 0f, Math.min(sats, 255), yawCdeg);
+        byte[] payload = Mav.gpsInputPayload(loc.getTime() * 1000L, 0, ignore, weekMs, week, fix,
+                (int) Math.round(loc.getLatitude() * 1e7), (int) Math.round(loc.getLongitude() * 1e7),
+                (float) alt, hdop, hdop * 1.5f, vn, ve, 0f, speedAcc, acc, 0f, Math.min(sats, 255), 0);
         sendToPixhawk(Mav.frame2(gpsSeq++ & 0xff, GPS_SYS, GPS_COMP, Mav.GPS_INPUT_ID, Mav.GPS_INPUT_CRC_EXTRA, payload));
         if (usb != null) {
             gpsSent++;
@@ -702,367 +881,28 @@ public class LinkService extends Service {
         }
     }
 
-    /** Heading in GPS_INPUT's yaw field: centidegrees, 36000 = north, 0 = no heading. */
-    private int compassCdeg() {
-        Compass c = compass;
-        if (c == null || !c.ok()) return 0;
-        int cd = Math.round(c.headingDeg * 100f) % 36000;
-        return cd == 0 ? 36000 : cd;
-    }
-
-    /** UNO R4 brain: GPS + phone heading at 10 Hz (a fresh fix is carried forward until the next). */
-    private void navLoop() {
-        SystemClock.sleep(NAV_PERIOD_MS);
-        if (!brainR4 || usb == null) return;
-        int yaw = compassCdeg();
-        Location f = lastFix;
-        long ageMs = f == null ? Long.MAX_VALUE
-                : (SystemClock.elapsedRealtimeNanos() - f.getElapsedRealtimeNanos()) / 1000000L;
-        if (f != null && ageMs >= 0 && ageMs <= FIX_STALE_MS) {
-            sendGpsInput(f, Math.min(ageMs, 1200), yaw);
-        } else if (yaw != 0) {
-            // No usable fix: the heading alone (fix type 1), so the brain still knows where the bow points.
-            int ignore = Mav.IGNORE_ALT | Mav.IGNORE_HDOP | Mav.IGNORE_VDOP | Mav.IGNORE_VEL_HORIZ
-                    | Mav.IGNORE_VEL_VERT | Mav.IGNORE_SPEED_ACCURACY | Mav.IGNORE_HORIZONTAL_ACCURACY
-                    | Mav.IGNORE_VERTICAL_ACCURACY;
-            byte[] payload = Mav.gpsInputPayload(System.currentTimeMillis() * 1000L, 0, ignore, 0, 0, 1,
-                    0, 0, 0f, 99f, 99f, 0f, 0f, 0f, 0f, 99f, 0f, 0, yaw);
-            sendToPixhawk(Mav.frame2(gpsSeq++ & 0xff, GPS_SYS, GPS_COMP, Mav.GPS_INPUT_ID, Mav.GPS_INPUT_CRC_EXTRA, payload));
+    // ------------------------------------------------------------------ camera: on while watched
+    private synchronized CameraStream camera() {
+        if (camera == null && granted(Manifest.permission.CAMERA)) {
+            camera = new CameraStream(this);
+            camera.start();
         }
+        return camera;
     }
 
-    /** UNO R4 brain: heading + gyro turn rate as ATTITUDE, 50 times a second. Its
-     *  heading loop steers with the gyro (like a drone), so the fin and the two
-     *  motors answer a turn within ~20 ms instead of waiting for the next GPS_INPUT. */
-    private void attitudeLoop() {
-        long next = SystemClock.elapsedRealtime();
-        while (running) {
-            next += ATT_PERIOD_MS;
-            long wait = next - SystemClock.elapsedRealtime();
-            if (wait > 0) SystemClock.sleep(wait);
-            else next = SystemClock.elapsedRealtime();     // fell behind: don't burst
-            Compass c = compass;
-            if (!brainR4 || usb == null || c == null || !c.ok()) continue;
-            float yaw = c.headingDeg;
-            if (yaw > 180) yaw -= 360;
-            float rate = c.rateOk() ? c.rateDegS : 0f;
-            byte[] payload = Mav.attitudePayload(SystemClock.elapsedRealtime(), 0f, 0f,
-                    (float) Math.toRadians(yaw), 0f, 0f, (float) Math.toRadians(rate));
-            sendToPixhawk(Mav.frame2(gpsSeq++ & 0xff, GPS_SYS, GPS_COMP, Mav.ATTITUDE_ID, Mav.ATTITUDE_CRC_EXTRA, payload));
-        }
+    private synchronized void stopCamera() {
+        if (camera != null) camera.stop();
+        camera = null;
     }
 
-    // ------------------------------------------------------------------ AI captain
-    private void startCaptain() {
-        try (InputStream in = getAssets().open("captain.bin")) {
-            Captain pool = null;
-            try (InputStream pin = getAssets().open("captain_pool.bin")) {
-                pool = Captain.load(pin);
-            } catch (Exception e) {
-                poolError = "this app has no pool captain (captain_pool.bin)";
-            }
-            android.content.SharedPreferences sp = getSharedPreferences("pool", MODE_PRIVATE);
-            manDiffDone = sp.getBoolean("man_diff_done", false);
-            scoopLowerUs = sp.getInt("lower", 2000);
-            scoopHoldUs = sp.getInt("hold", 1250);
-            scoopTipUs = sp.getInt("tip", 1000);
-            pilot = new CaptainPilot(Captain.load(in), pool);
-            thread("captain", this::captainLoop);
-        } catch (Exception e) {
-            captainError = "AI captain not loaded: " + e.getMessage();
-        }
+    /** Close the camera 15 s after the last viewer left (cooler phone, longer battery). */
+    private void idleLoop() {
+        SystemClock.sleep(2000);
+        if (viewers.get() == 0 && camera != null && SystemClock.elapsedRealtime() - lastViewerMs > 15000 && !cameraWanted())
+            stopCamera();
     }
 
-    /** What the phone's sensors say, for the captain. */
-    private CaptainPilot.Sensors sensors() {
-        CaptainPilot.Sensors s = new CaptainPilot.Sensors();
-        Compass c = compass;
-        s.headingOk = c != null && c.ok();
-        if (s.headingOk) {
-            s.headingDeg = c.headingDeg;
-            s.rateDegS = c.rateOk() ? c.rateDegS : 0f;
-        }
-        Location f = lastFix;
-        s.fixOk = f != null && System.currentTimeMillis() - f.getTime() < FIX_STALE_MS;
-        if (s.fixOk) {
-            s.lat = f.getLatitude();
-            s.lng = f.getLongitude();
-            s.speed = f.hasSpeed() ? f.getSpeed() : 0f;
-            s.hasCourse = f.hasBearing();
-            s.courseDeg = f.hasBearing() ? f.getBearing() : 0f;
-        }
-        s.battPct = fcBattPct;
-        s.rateOk = c != null && c.rateOk();
-        if (s.rateOk) s.rateDegS = c.rateDegS;
-        s.bump = c != null && c.takeBump();
-        int th = fcThrottle;
-        if (th >= 0 && SystemClock.elapsedRealtime() - fcThrottleAtMs < 700) s.thrActual = Math.min(1f, th / 100f);
-        else if (captainDriving && pilot != null && pilot.pool) s.thrActual = pilot.outThr * CaptainPilot.THR_CAP;   // what it is sending
-        return s;
-    }
-
-    private void captainLoop() {
-        CaptainLog clog = new CaptainLog(log.dir);
-        long next = SystemClock.elapsedRealtime();
-        int n = 0;
-        while (running) {
-            CaptainPilot p = pilot;
-            CaptainPilot.Sensors s = null;
-            try {
-                s = sensors();
-                manDiffCheck();
-                p.tick(s, SystemClock.elapsedRealtime());
-                captainControl(p);
-                if (++n % 4 == 0) clog.write(p, s, fcMode, fcThrottle, captainDriving);        // 5 lines a second
-            } catch (Exception e) {
-                captainError = "AI captain error: " + e;
-                if (captainFull || captainDriving) captainStop("captain error", true);
-            }
-            next += CAPTAIN_PERIOD_MS;
-            long wait = next - SystemClock.elapsedRealtime();
-            if (wait > 0) SystemClock.sleep(wait);
-            else next = SystemClock.elapsedRealtime();             // fell behind: do not try to catch up
-        }
-        if (captainDriving) captainStop("Boat Link closing", true);
-        clog.close();
-    }
-
-    /** Until the brain has confirmed it once: AB_MAN_DIFF = 0.3, every 2 s while the VARUNA brain talks. */
-    private void manDiffCheck() {
-        if (manDiffDone || usb == null || !brainR4 || !pixhawkTalking()) return;
-        long now = SystemClock.elapsedRealtime();
-        if (now - manDiffSentAt < 2000) return;
-        manDiffSentAt = now;
-        byte[] pl = Mav.paramSetPayload(fcSys, 1, MAN_DIFF_NAME, MAN_DIFF_WANT);
-        sendToPixhawk(Mav.frame2(cmdSeq++ & 0xff, GPS_SYS, 190, Mav.PARAM_SET_ID, Mav.PARAM_SET_CRC_EXTRA, pl));
-    }
-
-    String manDiffText() {
-        return manDiffDone ? "AB_MAN_DIFF 0.3 set on the brain"
-                : usb == null || !brainR4 ? "AB_MAN_DIFF 0.3: will be set when the VARUNA brain is connected"
-                : "AB_MAN_DIFF 0.3: setting it" + (Float.isNaN(manDiffSeen) ? "" : String.format(Locale.US, " (brain has %.2f)", manDiffSeen));
-    }
-
-    /** Why full control may not drive right now ("" = all good). */
-    private String captainBlocker(CaptainPilot p) {
-        if (usb == null || !pixhawkTalking()) return "the boat brain is not connected";
-        if (!brainR4) return "a Pixhawk is connected: full control is for the VARUNA brain only";
-        if (!fcArmed) return "the boat is not armed (arm it with the radio or the laptop: the phone never arms)";
-        if (!p.ready) return p.why;
-        if (p.pool) return p.poolStarted ? "" : CaptainPilot.POOL_WAIT;
-        if (!Float.isNaN(p.distHome) && p.distHome > CAPTAIN_MAX_FROM_HOME_M)
-            return String.format(Locale.US, "%.0f m from home (limit %.0f m)", p.distHome, CAPTAIN_MAX_FROM_HOME_M);
-        return "";
-    }
-
-    /** Full control, 20 times a second. Watch only: nothing is sent. */
-    private void captainControl(CaptainPilot p) {
-        if (!captainFull) return;
-        String block = captainBlocker(p);
-        if (captainDriving) {
-            if (!"MANUAL".equals(fcMode)) {                       // the radio (SwD) or the laptop changed the mode:
-                captainStop("the mode changed to " + fcMode + ": you have the boat", false);   // they took over
-                return;
-            }
-            if (!block.isEmpty()) {
-                captainStop(block, true);
-                return;
-            }
-            driveStep(p);
-            return;
-        }
-        // not driving yet: wait until everything is right, then take MANUAL from HOLD
-        if (!block.isEmpty()) {
-            captainNote = "full control waiting: " + block;
-            return;
-        }
-        if ("MANUAL".equals(fcMode)) {
-            captainDriving = true;
-            captainManualAskedAt = 0;
-            captainNote = "full control: the captain is driving (SwD up = the radio takes over)";
-            scoopSentAt = 0;
-            driveStep(p);
-        } else if ("HOLD".equals(fcMode)) {
-            long now = SystemClock.elapsedRealtime();
-            if (captainManualAskedAt == 0) {
-                captainManualAskedAt = now;
-                sendMode(Mav.ROVER_MANUAL);
-                captainNote = "full control: asking the brain for MANUAL";
-            } else if (now - captainManualAskedAt > CAPTAIN_MODE_WAIT_MS) {
-                captainStop("the brain did not switch to MANUAL (is SwD on MANUAL? check its messages)", false);
-            }
-        } else {
-            captainNote = "full control waiting: put the boat in HOLD first (it is in " + fcMode + ")";
-        }
-    }
-
-    /** One step of driving: sticks (pool: throttle capped as trained) and, in the pool, the scoop. */
-    private void driveStep(CaptainPilot p) {
-        float thr = p.pool ? p.outThr * CaptainPilot.THR_CAP : p.outThr;
-        sendCaptainSticks(Mav.stickUs(p.outSteer), Mav.stickUs(thr));
-        if (p.pool) {
-            int us = scoopUs(p.scoopNow());
-            long now = SystemClock.elapsedRealtime();
-            if (Math.abs(us - scoopSentUs) >= 8 || now - scoopSentAt > 1000) {        // on a change, and once a second
-                sendScoop(us);
-                scoopSentUs = us;
-                scoopSentAt = now;
-            }
-        }
-    }
-
-    /** Scoop position (-1 tipped, 0 raised, 1 lowered) to servo microseconds. */
-    int scoopUs(float r) {
-        r = Math.max(-1f, Math.min(1f, r));
-        return Math.round(r >= 0 ? scoopHoldUs + r * (scoopLowerUs - scoopHoldUs) : scoopHoldUs - r * (scoopTipUs - scoopHoldUs));
-    }
-
-    private void sendScoop(int us) {
-        byte[] pl = Mav.commandLongPayload(Mav.MAV_CMD_DO_SET_SERVO, fcSys, 1, SCOOP_OUT, us);
-        sendToPixhawk(Mav.frame2(cmdSeq++ & 0xff, GPS_SYS, 190, Mav.COMMAND_LONG_ID, Mav.COMMAND_LONG_CRC_EXTRA, pl));
-    }
-
-    /** Pool mode on/off (phone screen only). Never while the captain has the boat. */
-    synchronized String setPoolMode(boolean on) {
-        CaptainPilot p = pilot;
-        if (p == null) return captainError;
-        if (on && p.poolCaptain == null) return poolError;
-        if (captainFull || captainDriving) captainStop("pool mode switched " + (on ? "on" : "off"), true);
-        p.setPool(on);
-        return "";
-    }
-
-    /** The boat is on its start mark (phone screen only, not while driving). */
-    String poolStartSpot() {
-        CaptainPilot p = pilot;
-        if (p == null || !p.pool) return "pool mode is off";
-        if (captainDriving) return "not while the captain is driving: press STOP CAPTAIN first";
-        p.poolStartSpot();
-        return "";
-    }
-
-    /** Scoop servo positions (from the phone or GET /captain/pool?lower=..&hold=..&tip=..). */
-    void setScoopUs(int lower, int hold, int tip) {
-        scoopLowerUs = clampUs(lower, scoopLowerUs);
-        scoopHoldUs = clampUs(hold, scoopHoldUs);
-        scoopTipUs = clampUs(tip, scoopTipUs);
-        getSharedPreferences("pool", MODE_PRIVATE).edit().putInt("lower", scoopLowerUs)
-                .putInt("hold", scoopHoldUs).putInt("tip", scoopTipUs).apply();
-    }
-
-    private static int clampUs(int v, int keep) {
-        return v <= 0 ? keep : Math.max(800, Math.min(2200, v));
-    }
-
-    private String poolJson() {
-        CaptainPilot p = pilot;
-        return String.format(Locale.US, "{\"pool\":%b,\"pool_started\":%b,\"have_pool_captain\":%b,\"scoop_us\":{\"lower\":%d,\"hold\":%d,\"tip\":%d},"
-                        + "\"scoop_out\":%d,\"bump_sensor\":%b,\"text\":\"%s\"}",
-                p != null && p.pool, p != null && p.poolStarted, p != null && p.poolCaptain != null,
-                scoopLowerUs, scoopHoldUs, scoopTipUs, SCOOP_OUT, compass != null && compass.bumpSensor(),
-                esc(p == null ? captainError : p.poolText()));
-    }
-
-    private void sendCaptainSticks(int steerUs, int thrUs) {
-        // CH1 steering + CH3 throttle together (the brain's "game controller" scale), the rest untouched
-        byte[] pl = Mav.rcOverridePayload(fcSys, 1, steerUs, Mav.RC_IGNORE, thrUs);
-        sendToPixhawk(Mav.frame2(cmdSeq++ & 0xff, GPS_SYS, 190, Mav.RC_OVERRIDE_ID, Mav.RC_OVERRIDE_CRC_EXTRA, pl));
-    }
-
-    private void sendMode(int roverMode) {
-        byte[] pl = Mav.commandLongPayload(Mav.MAV_CMD_DO_SET_MODE, fcSys, 1, 1f, roverMode);
-        sendToPixhawk(Mav.frame2(cmdSeq++ & 0xff, GPS_SYS, 190, Mav.COMMAND_LONG_ID, Mav.COMMAND_LONG_CRC_EXTRA, pl));
-    }
-
-    /** Back to watch only. hold: also stop the boat (HOLD) - not when the pilot has just taken over. */
-    synchronized void captainStop(String why, boolean hold) {
-        boolean was = captainDriving || captainManualAskedAt != 0;
-        captainFull = false;
-        captainDriving = false;
-        captainManualAskedAt = 0;
-        if (usb != null) {
-            // steering + throttle back to the receiver at once (do not wait for the 3 s override timeout)
-            byte[] pl = Mav.rcOverridePayload(fcSys, 1, Mav.RC_RELEASE, Mav.RC_IGNORE, Mav.RC_RELEASE);
-            sendToPixhawk(Mav.frame2(cmdSeq++ & 0xff, GPS_SYS, 190, Mav.RC_OVERRIDE_ID, Mav.RC_OVERRIDE_CRC_EXTRA, pl));
-            if (hold && was && "MANUAL".equals(fcMode)) sendMode(Mav.ROVER_HOLD);
-        }
-        captainNote = new java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date())
-                + " back to watch only: " + why + (hold && was ? " (HOLD sent)" : "");
-    }
-
-    /** From the phone screen only (after the user confirmed). */
-    void captainStartFull() {
-        if (pilot == null) return;
-        captainManualAskedAt = 0;
-        captainDriving = false;
-        captainNote = "full control switched on: checking";
-        captainFull = true;
-    }
-
-    /** POST /captain/world: {"plastic":[{"lat":..,"lng":..,"age_s":..} or {"fwd_m":..,"right_m":..}],
-     *  "weeds":[{"lat","lng","radius_m"} or {"fwd_m","right_m","radius_m"}], "shore":[[lat,lng],...],
-     *  "home":[lat,lng], "search":[[lat,lng],...], "ramp_load":n, "bin":n, "weed_load":0..3, "go_home":bool} */
-    private String setWorld(String body) {
-        CaptainPilot p = pilot;
-        if (p == null) return "{\"ok\":false,\"error\":\"" + esc(captainError) + "\"}";
-        try {
-            org.json.JSONObject j = new org.json.JSONObject(body);
-            CaptainPilot.World w = new CaptainPilot.World();
-            readItems(j.optJSONArray("plastic"), w.bottles, false);
-            readItems(j.optJSONArray("weeds"), w.weeds, true);
-            readPoints(j.optJSONArray("shore"), w.shore);
-            readPoints(j.optJSONArray("search"), w.waypoints);
-            org.json.JSONArray h = j.optJSONArray("home");
-            if (h != null && h.length() == 2) w.home = new double[]{h.getDouble(0), h.getDouble(1)};
-            w.rampLoad = j.optInt("ramp_load", -1);
-            w.bin = j.optInt("bin", -1);
-            w.weedLoad = (float) j.optDouble("weed_load", -1);
-            w.goHome = j.optBoolean("go_home", false);
-            p.setWorld(w, sensors(), SystemClock.elapsedRealtime());
-            return String.format(Locale.US, "{\"ok\":true,\"plastic\":%d,\"weeds\":%d,\"shore_points\":%d}",
-                    w.bottles.size(), w.weeds.size(), w.shore.size());
-        } catch (Exception e) {
-            return "{\"ok\":false,\"error\":\"" + esc(String.valueOf(e.getMessage())) + "\"}";
-        }
-    }
-
-    private static void readItems(org.json.JSONArray a, List<CaptainPilot.Item> out, boolean weed) throws org.json.JSONException {
-        if (a == null) return;
-        for (int i = 0; i < a.length() && i < 64; i++) {
-            org.json.JSONObject o = a.getJSONObject(i);
-            CaptainPilot.Item it = new CaptainPilot.Item();
-            it.lat = o.optDouble("lat", Double.NaN);
-            it.lng = o.optDouble("lng", Double.NaN);
-            it.fwd = o.optDouble("fwd_m", Double.NaN);
-            it.right = o.optDouble("right_m", Double.NaN);
-            it.ageS = Math.max(0, o.optDouble("age_s", 0));
-            if (weed) it.radius = o.optDouble("radius_m", 1.0);
-            out.add(it);
-        }
-    }
-
-    private static void readPoints(org.json.JSONArray a, List<double[]> out) throws org.json.JSONException {
-        if (a == null) return;
-        for (int i = 0; i < a.length() && i < 256; i++) {
-            org.json.JSONArray q = a.getJSONArray(i);
-            out.add(new double[]{q.getDouble(0), q.getDouble(1)});
-        }
-    }
-
-    String captainModeText() {
-        return captainDriving ? "FULL CONTROL - driving" : captainFull ? "FULL CONTROL - waiting" : "WATCH ONLY";
-    }
-
-    private String captainJson() {
-        CaptainPilot p = pilot;
-        if (p == null) return "{\"mode\":\"off\",\"error\":\"" + esc(captainError) + "\"}";
-        String j = p.json();
-        return j.substring(0, j.length() - 1) + String.format(Locale.US,
-                ",\"control\":\"%s\",\"driving\":%b,\"note\":\"%s\"}",
-                captainDriving ? "full_driving" : captainFull ? "full_waiting" : "watch_only", captainDriving, esc(captainNote));
-    }
-
-    // ------------------------------------------------------------------ camera + status over HTTP (8080)
+    // ------------------------------------------------------------------ HTTP (8080)
     private void httpServerLoop() {
         try (ServerSocket ss = new ServerSocket()) {
             ss.setReuseAddress(true);
@@ -1070,7 +910,7 @@ public class LinkService extends Service {
             httpServer = ss;
             while (running) {
                 Socket s = ss.accept();
-                Thread t = new Thread(() -> serveHttp(s), "http");
+                Thread t = new Thread(() -> serve(s), "http");
                 t.setDaemon(true);
                 t.start();
             }
@@ -1079,79 +919,45 @@ public class LinkService extends Service {
         }
     }
 
-    private final java.util.concurrent.atomic.AtomicInteger viewers = new java.util.concurrent.atomic.AtomicInteger();
-
-    private void serveHttp(Socket s) {
+    private void serve(Socket s) {
         try (Socket sock = s) {
             sock.setSoTimeout(5000);
             sock.setTcpNoDelay(true);
             BufferedReader r = new BufferedReader(new InputStreamReader(sock.getInputStream(), StandardCharsets.US_ASCII));
             String line = r.readLine();
             if (line == null) return;
-            String method = line.split(" ")[0];
-            String path = line.split(" ").length > 1 ? line.split(" ")[1] : "/";
-            int contentLength = 0;
-            while ((line = r.readLine()) != null && !line.isEmpty()) {
-                if (line.toLowerCase(Locale.US).startsWith("content-length:")) {
-                    try { contentLength = Integer.parseInt(line.substring(15).trim()); } catch (NumberFormatException ignored) { }
-                }
-            }
+            String[] parts = line.split(" ");
+            String path = parts.length > 1 ? parts[1] : "/";
+            while ((line = r.readLine()) != null && !line.isEmpty()) { /* headers: not needed */ }
             OutputStream os = sock.getOutputStream();
-            if (method.equals("POST") && path.startsWith("/captain/world")) {
-                if (contentLength <= 0 || contentLength > 256 * 1024) {
-                    reply(os, "400 Bad Request", "application/json", "{\"ok\":false,\"error\":\"need a JSON body under 256 KB\"}".getBytes());
-                    return;
-                }
-                char[] body = new char[contentLength];
-                int got = 0;
-                while (got < contentLength) {
-                    int k = r.read(body, got, contentLength - got);
-                    if (k < 0) break;
-                    got += k;
-                }
-                reply(os, "200 OK", "application/json", setWorld(new String(body, 0, got)).getBytes(StandardCharsets.UTF_8));
-            } else if (method.equals("POST") && path.startsWith("/captain/stop")) {
-                // Over Wi-Fi the captain can only be STOPPED (back to watch only + HOLD), never given the boat.
-                if (captainFull || captainDriving) captainStop("stopped from the laptop", true);
-                reply(os, "200 OK", "application/json", captainJson().getBytes(StandardCharsets.UTF_8));
-            } else if (path.startsWith("/captain/pool")) {
-                // Over Wi-Fi: scoop positions and "park" only. Pool on/off and the start spot are on the phone.
-                java.util.Map<String, String> q = query(path);
-                if (q.containsKey("lower") || q.containsKey("hold") || q.containsKey("tip"))
-                    setScoopUs(intOr(q.get("lower")), intOr(q.get("hold")), intOr(q.get("tip")));
-                CaptainPilot pp = pilot;
-                if (pp != null && q.containsKey("park")) pp.poolPark("1".equals(q.get("park")));
-                reply(os, "200 OK", "application/json", poolJson().getBytes(StandardCharsets.UTF_8));
-            } else if (path.startsWith("/captain.json")) {
-                reply(os, "200 OK", "application/json", captainJson().getBytes(StandardCharsets.UTF_8));
-            } else if (path.startsWith("/video")) {
+            if (path.startsWith("/video")) {
                 streamVideo(sock, os);
             } else if (path.startsWith("/shot.jpg")) {
-                byte[] f = camera == null ? null : camera.next(-1, 3000, new long[1]);
-                if (f == null) {
-                    reply(os, "503 Service Unavailable", "text/plain", "no camera frame".getBytes());
-                } else {
-                    reply(os, "200 OK", "image/jpeg", f);
-                }
-            } else if (path.equals("/logs") || path.equals("/logs/")) {
-                reply(os, "200 OK", "application/json", logsJson().getBytes(StandardCharsets.UTF_8));
-            } else if (path.startsWith("/logs/")) {
-                File f = log.get(path.substring(6));
-                if (f == null) reply(os, "404 Not Found", "text/plain", "no such log".getBytes());
-                else sendFile(sock, os, f);
+                lastViewerMs = SystemClock.elapsedRealtime();
+                CameraStream c = camera();
+                byte[] f = c == null ? null : c.next(-1, 4000, new long[1]);
+                if (f == null) reply(os, "503 Service Unavailable", "text/plain", "no camera frame".getBytes());
+                else reply(os, "200 OK", "image/jpeg", f);
+            } else if (path.startsWith("/esp32")) {
+                reply(os, "200 OK", "application/json", esp32Http(path).getBytes(StandardCharsets.UTF_8));
+            } else if (path.startsWith("/captain.json")) {
+                BoatBrain bb = brain;
+                reply(os, "200 OK", "application/json", (bb == null ? "{\"loaded\":false,\"why\":\"" + brainNote.replace("\"", "'") + "\"}"
+                        : bb.statusJson()).getBytes(StandardCharsets.UTF_8));
             } else if (path.startsWith("/status.json")) {
                 reply(os, "200 OK", "application/json", statusJson().getBytes(StandardCharsets.UTF_8));
             } else {
-                String html = "<html><head><meta name=viewport content='width=device-width'></head><body style='font-family:sans-serif'>"
-                        + "<h3>VARUNA Boat Link</h3><pre>" + statusText() + "</pre><img src='/video' style='max-width:100%'></body></html>";
-                reply(os, "200 OK", "text/html", html.getBytes(StandardCharsets.UTF_8));
+                String page = "<html><head><meta name='viewport' content='width=device-width'></head><body style='background:#0a1622;color:#fff;font-family:sans-serif'>"
+                        + "<h3>VARUNA Boat Link 5.0</h3><pre>" + statusText() + "</pre><img src='/video' style='max-width:100%'></body></html>";
+                reply(os, "200 OK", "text/html; charset=utf-8", page.getBytes(StandardCharsets.UTF_8));
             }
         } catch (Exception ignored) {
+            // the viewer went away
         }
     }
 
     private void streamVideo(Socket sock, OutputStream os) throws IOException, InterruptedException {
-        if (camera == null) {
+        if (!granted(Manifest.permission.CAMERA)) {
             reply(os, "503 Service Unavailable", "text/plain", "camera not allowed on the phone".getBytes());
             return;
         }
@@ -1161,14 +967,19 @@ public class LinkService extends Service {
         }
         viewers.incrementAndGet();
         try {
+            CameraStream c = camera();
             sock.setSoTimeout(0);
             os.write(("HTTP/1.0 200 OK\r\nCache-Control: no-cache\r\nConnection: close\r\n"
                     + "Content-Type: multipart/x-mixed-replace; boundary=frame\r\n\r\n").getBytes());
             long[] seq = {0};
             long last = 0;
-            while (running) {
-                byte[] f = camera.next(last, 5000, seq);
-                if (f == null) continue;                // no new frame yet: keep the connection
+            while (running && c != null) {
+                lastViewerMs = SystemClock.elapsedRealtime();
+                byte[] f = c.next(last, 5000, seq);
+                if (f == null) {
+                    if (camera != c) c = camera();   // the camera was reopened
+                    continue;
+                }
                 last = seq[0];
                 os.write(("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + f.length + "\r\n\r\n").getBytes());
                 os.write(f);
@@ -1177,157 +988,110 @@ public class LinkService extends Service {
             }
         } finally {
             viewers.decrementAndGet();
+            lastViewerMs = SystemClock.elapsedRealtime();
         }
     }
 
-    private String logsJson() {
-        StringBuilder b = new StringBuilder("[");
-        List<File> all = new ArrayList<>(java.util.Arrays.asList(log.list()));
-        all.addAll(java.util.Arrays.asList(CaptainLog.list(log.dir)));
-        for (File f : all) {
-            if (b.length() > 1) b.append(',');
-            b.append(String.format(Locale.US, "{\"name\":\"%s\",\"bytes\":%d,\"recording\":%b}", f.getName(), f.length(),
-                    f.getName().equals(log.fileName)));
-        }
-        return b.append(']').toString();
-    }
-
-    /** A log file (the one being written too: what is on the phone so far). */
-    private static void sendFile(Socket sock, OutputStream os, File f) throws IOException {
-        sock.setSoTimeout(0);
-        long len = f.length();
-        os.write(("HTTP/1.0 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " + len
-                + "\r\nContent-Disposition: attachment; filename=\"" + f.getName() + "\"\r\nConnection: close\r\n\r\n").getBytes());
-        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
-            byte[] buf = new byte[65536];
-            long left = len;
-            int n;
-            while (left > 0 && (n = in.read(buf, 0, (int) Math.min(buf.length, left))) > 0) {
-                os.write(buf, 0, n);
-                left -= n;
+    /** /esp32.json (status), /esp32/alert?ms=8000, /esp32/on, /esp32/off -> the ESP32's status. */
+    private String esp32Http(String path) {
+        Esp32Link e = esp32;
+        if (e == null) return "{\"connected\":false,\"sent\":false}";
+        boolean sent = true;
+        if (path.startsWith("/esp32/alert")) {
+            long ms = 8000;
+            int q = path.indexOf("ms=");
+            if (q >= 0) {
+                try {
+                    ms = (long) Double.parseDouble(path.substring(q + 3).split("&")[0]);
+                } catch (Exception ignored) {
+                }
             }
+            sent = e.alert(ms);
+        } else if (path.startsWith("/esp32/on")) {
+            sent = e.on();
+        } else if (path.startsWith("/esp32/off")) {
+            sent = e.off();
         }
-        os.flush();
+        String j = e.json();
+        return j.substring(0, j.length() - 1) + ",\"sent\":" + sent + "}";
     }
 
     private static void reply(OutputStream os, String status, String type, byte[] body) throws IOException {
         os.write(("HTTP/1.0 " + status + "\r\nContent-Type: " + type + "\r\nContent-Length: " + body.length
-                + "\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n").getBytes());
+                + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").getBytes());
         os.write(body);
         os.flush();
     }
 
     // ------------------------------------------------------------------ status
-    boolean pixhawkTalking() {
-        return usb != null && lastHeartbeat != 0 && SystemClock.elapsedRealtime() - lastHeartbeat < 3000;
+    int viewerCount() {
+        return viewers.get();
+    }
+
+    int laptopCount() {
+        return clients.size();
+    }
+
+    String whoDrives() {
+        if (!pixhawkTalking()) return "-";
+        if (rcAt == 0 || SystemClock.elapsedRealtime() - rcAt > RC_FRESH_MS || rcCount == 0) return "NO RADIO SIGNAL";
+        return rcCh6 <= PILOT_SWITCH_US ? "FS-i6 (CH6 UP)" : "AI (CH6 DOWN)";
     }
 
     String statusText() {
+        long now = SystemClock.elapsedRealtime();
         StringBuilder b = new StringBuilder();
-        b.append("Phone address: ").append(String.join(", ", addresses())).append("\n\n");
-        b.append("== ").append(brainName.toUpperCase(Locale.US)).append(" (USB) ==\n");
+        b.append("PIXHAWK: ");
         if (pixhawkTalking()) {
-            b.append("connected - ").append(fcMode).append(fcArmed ? ", ARMED" : ", disarmed");
-            if (fcSysStatus == 5 || fcSysStatus == 6) b.append("  ** FAILSAFE / EMERGENCY **");
-            b.append(String.format(Locale.US, "\n  speed %s m/s   heading %s   alt %s m",
-                    Float.isNaN(fcSpeed) ? "-" : String.format(Locale.US, "%.1f", fcSpeed),
-                    fcHeading < 0 ? "-" : fcHeading + "°",
-                    Float.isNaN(fcAlt) ? "-" : String.format(Locale.US, "%.1f", fcAlt)));
-            b.append("\n  position ").append(Double.isNaN(fcLat) ? "-" :
-                    String.format(Locale.US, "%.7f, %.7f", fcLat, fcLng));
-            if (fcGpsFix >= 0) b.append("\n  GPS fix ").append(fcGpsFix).append(" (3 = 3D), ").append(fcGpsSats).append(" sats");
-            b.append("\n  battery ").append(Float.isNaN(fcBattV) ? "no sensor (no power module)" :
-                    String.format(Locale.US, "%.2f V", fcBattV) + (fcBattPct >= 0 ? " " + fcBattPct + "%" : ""));
-            synchronized (fcWarnings) {
-                for (String w : fcWarnings) b.append("\n  ! ").append(w);
-            }
-        } else if (usb != null) {
-            b.append("USB connected, waiting for MAVLink");
+            b.append(fcMode).append(fcArmed ? "  ARMED" : "  disarmed");
+            b.append("\n  driving: ").append(whoDrives()).append(String.format(Locale.US, "  (CH6 %d us)", rcCh6));
+            b.append(String.format(Locale.US, "\n  Pixhawk GPS: fix %d, %d sats", Math.max(fcGpsFix, 0), Math.max(fcGpsSats, 0)));
+            if (!Float.isNaN(fcBattV)) b.append(String.format(Locale.US, "   battery %.1f V", fcBattV));
         } else {
-            b.append("BOAT BRAIN CONNECTION LOST - ").append(usbState);
+            b.append(usbState);
         }
-        if (!watchdogNote.isEmpty()) b.append("\n  watchdog: ").append(watchdogNote);
-        b.append("\n\nLAPTOP: ");
-        int n = clients.size();
-        if (n == 0) b.append("not connected yet (start the boat on the laptop)");
-        else {
-            List<String> who = new ArrayList<>();
-            for (Client c : clients) who.add(c.who);
-            b.append("connected (").append(String.join(", ", who)).append(")");
-        }
-        b.append("\n\n== PHONE GPS (the boat's position) ==\n").append(gpsState);
-        Location f = lastFix;
-        if (f != null) {
-            long age = (System.currentTimeMillis() - f.getTime()) / 1000;
-            b.append(String.format(Locale.US, "\n  %.8f, %.8f  (%d s ago)", f.getLatitude(), f.getLongitude(), age));
-            if (age > 5) b.append("\n  PHONE GPS UNAVAILABLE (no new fix)");
-        }
-        if (satsSeen >= 0) b.append("\n  satellites used ").append(satsUsed).append(" of ").append(satsSeen);
-        b.append("\n  sent to the brain: ").append(gpsSent);
-        b.append("\n\n== PHONE COMPASS (the boat's heading) ==\n").append(compassText());
-        CaptainPilot cp = pilot;
-        b.append("\n\n== AI CAPTAIN: ").append(captainModeText()).append(" ==\n");
-        b.append(cp == null ? captainError : cp.modelText() + "\n  " + cp.text());
-        b.append("\n  ").append(manDiffText());
-        if (!captainNote.isEmpty()) b.append("\n  ").append(captainNote);
-        if (cp != null && !captainError.isEmpty()) b.append("\n  ").append(captainError);
-        b.append("\n\nCAMERA: ").append(camera == null ? "not allowed (give camera permission)" :
-                camera.state() + String.format(Locale.US, " %s %.0f fps, %d viewer(s)", camera.size(), camera.fps(), viewers.get()));
-        b.append(String.format(Locale.US, "\n\nData: %d KB from the brain, %d KB to it", bytesIn / 1024, bytesOut / 1024));
-        b.append("\n\nLOG: ").append(log == null ? "-" : log.state());
-        return b.toString();
-    }
-
-    String compassText() {
-        Compass c = compass;
-        if (c == null) return "starting";
-        if (!c.ok()) return "no reading (" + c.sensorName + ")";
-        StringBuilder b = new StringBuilder(String.format(Locale.US, "%.0f° true", c.headingDeg));
-        if (c.haveDeclination) b.append(String.format(Locale.US, " (declination %+.1f°)", c.declinationDeg));
-        else b.append(" (magnetic - true north once GPS has a fix)");
-        b.append("\n  ").append(c.axis());
-        if (c.accuracyDeg >= 0) b.append(String.format(Locale.US, ", phone says +/- %.0f°", c.accuracyDeg));
-        if (c.needsCalibration()) b.append("\n  CALIBRATE: wave the phone in a figure 8, away from the motors");
-        if (c.rateOk()) b.append(String.format(Locale.US, "\n  gyro: turning %+.1f°/s", c.rateDegS));
-        b.append(brainR4 ? "\n  sent to the UNO R4 brain 50x a second (heading + gyro)" : "\n  (shown only: a Pixhawk uses its own compass)");
-        return b.toString();
-    }
-
-    private String statusJson() {
-        Location f = lastFix;
-        String warns;
+        Esp32Link e = esp32;
+        b.append("\nESP32: ").append(e == null ? "-" : e.text());
+        b.append("\nPHONE GPS: ").append(gpsState);
+        if (satsUsed >= 0) b.append(String.format(Locale.US, ", %d satellites", satsUsed));
+        if (gpsSent > 0) b.append(String.format(Locale.US, "\n  sent to the Pixhawk: %d fixes (last %.0f s ago)",
+                gpsSent, (now - lastGpsSent) / 1000.0));
+        b.append(String.format(Locale.US, "\nLAPTOP: %d connected", clients.size()));
+        if (lastLaptopFrame != 0) b.append(String.format(Locale.US, " (last %.0f s ago)", (now - lastLaptopFrame) / 1000.0));
+        if (overridesBlocked > 0) b.append(String.format(Locale.US, "\n  stick commands blocked (CH6 UP / no radio): %d", overridesBlocked));
+        if (!watchdogNote.isEmpty()) b.append("\n  ").append(watchdogNote);
+        CameraStream c = camera;
+        b.append("\nCAMERA: ");
+        if (!granted(Manifest.permission.CAMERA)) b.append("not allowed (give camera permission)");
+        else if (c == null) b.append("waiting for the laptop (opens when it watches)");
+        else b.append(c.state()).append(String.format(Locale.US, "  %s  %.0f fps", c.size(), c.fps()));
+        b.append(String.format(Locale.US, "  viewers %d", viewers.get()));
+        b.append("\n\n").append(captainText());
         synchronized (fcWarnings) {
-            StringBuilder w = new StringBuilder("[");
-            for (String s : fcWarnings) w.append(w.length() > 1 ? "," : "").append('"').append(esc(s)).append('"');
-            warns = w.append(']').toString();
+            if (!fcWarnings.isEmpty()) {
+                b.append("\nPIXHAWK SAYS:");
+                for (String w : fcWarnings) b.append("\n  ").append(w);
+            }
         }
-        return String.format(Locale.US,
-                "{\"pixhawk\":%b,\"brain\":\"%s\",\"compass_deg\":%s,\"compass_calibrate\":%b,\"usb\":\"%s\",\"mode\":\"%s\",\"armed\":%b,\"laptops\":%d,"
-                        + "\"gps\":\"%s\",\"lat\":%s,\"lng\":%s,\"accuracy_m\":%s,\"sats_used\":%d,\"gps_sent\":%d,"
-                        + "\"fix_age_s\":%s,"
-                        + "\"fc_speed\":%s,\"fc_heading\":%s,\"fc_alt\":%s,\"fc_lat\":%s,\"fc_lng\":%s,"
-                        + "\"fc_gps_fix\":%d,\"fc_sats\":%d,\"fc_batt_v\":%s,\"fc_sys_status\":%d,\"fc_warnings\":%s,"
-                        + "\"watchdog\":\"%s\","
-                        + "\"camera\":\"%s\",\"camera_fps\":%.1f,\"camera_size\":\"%s\",\"captain\":%s}",
-                pixhawkTalking(), usb == null ? "none" : brainR4 ? "uno_r4" : "pixhawk",
-                compass != null && compass.ok() ? String.format(Locale.US, "%.1f", compass.headingDeg) : "null",
-                compass != null && compass.needsCalibration(), esc(usbState), fcMode, fcArmed, clients.size(), esc(gpsState),
-                f == null ? "null" : String.valueOf(f.getLatitude()), f == null ? "null" : String.valueOf(f.getLongitude()),
-                f == null || !f.hasAccuracy() ? "null" : String.valueOf(f.getAccuracy()), satsUsed, gpsSent,
-                f == null ? "null" : String.format(Locale.US, "%.1f", (System.currentTimeMillis() - f.getTime()) / 1000.0),
-                num(fcSpeed), fcHeading < 0 ? "null" : String.valueOf(fcHeading), num(fcAlt),
-                Double.isNaN(fcLat) ? "null" : String.valueOf(fcLat), Double.isNaN(fcLng) ? "null" : String.valueOf(fcLng),
-                fcGpsFix, fcGpsSats, num(fcBattV), fcSysStatus, warns, esc(watchdogNote),
-                camera == null ? "off" : esc(camera.state()), camera == null ? 0.0 : camera.fps(),
-                camera == null ? "-" : camera.size(), captainJson());
+        b.append("\n\nADDRESSES (MAVLink TCP ").append(MAV_PORT).append(", camera http://<address>:").append(HTTP_PORT).append("/video):");
+        for (String a : addresses()) b.append("\n  ").append(a);
+        b.append("\n  Tailscale name: varuna-boat");
+        return b.toString();
     }
 
-    private static String num(float v) {
-        return Float.isNaN(v) || Float.isInfinite(v) ? "null" : String.format(Locale.US, "%.2f", v);
-    }
-
-    private static String esc(String s) {
-        return s.replace("\\", "\\\\").replace("\"", "'");
+    String statusJson() {
+        CameraStream c = camera;
+        Location f = lastFix;
+        return String.format(Locale.US, "{\"app\":\"VARUNA Boat Link\",\"version\":\"5.0.0\",\"pixhawk\":%b,\"usb\":\"%s\","
+                        + "\"mode\":\"%s\",\"armed\":%b,\"ch6\":%d,\"who\":\"%s\",\"laptops\":%d,"
+                        + "\"phone_gps\":\"%s\",\"phone_lat\":%s,\"phone_lng\":%s,\"gps_sent\":%d,"
+                        + "\"camera\":\"%s\",\"camera_fps\":%.1f,\"viewers\":%d,\"uptime_s\":%d,\"esp32\":%s}",
+                pixhawkTalking(), usbState.replace("\"", "'"), fcMode, fcArmed, rcCh6, whoDrives(), clients.size(),
+                gpsState.replace("\"", "'"), f == null ? "null" : String.format(Locale.US, "%.7f", f.getLatitude()),
+                f == null ? "null" : String.format(Locale.US, "%.7f", f.getLongitude()), gpsSent,
+                c == null ? "idle" : c.state().replace("\"", "'"), c == null ? 0.0 : c.fps(), viewers.get(),
+                (SystemClock.elapsedRealtime() - startedMs) / 1000, esp32 == null ? "null" : esp32.json())
+                .replaceFirst("}$", ",\"captain\":" + (brain == null ? "null" : brain.statusJson()) + "}");
     }
 
     static List<String> addresses() {
@@ -1335,36 +1099,13 @@ public class LinkService extends Service {
         try {
             for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
                 if (!ni.isUp() || ni.isLoopback()) continue;
-                for (InetAddress a : Collections.list(ni.getInetAddresses())) {
-                    if (a instanceof Inet4Address) out.add(a.getHostAddress() + " (" + ni.getName() + ")");
-                }
+                for (InetAddress a : Collections.list(ni.getInetAddresses()))
+                    if (a instanceof Inet4Address) out.add(a.getHostAddress() + "  (" + ni.getName() + ")");
             }
         } catch (Exception ignored) {
         }
-        if (out.isEmpty()) out.add("no network - join the laptop's hotspot");
+        // Tailscale (100.x) first: that is the one the laptop uses.
+        out.sort((x, y) -> Boolean.compare(!x.startsWith("100."), !y.startsWith("100.")));
         return out;
-    }
-
-    private static void closeQuietly(java.io.Closeable c) {
-        try {
-            if (c != null) c.close();
-        } catch (Exception ignored) {
-        }
-    }
-
-    static java.util.Map<String, String> query(String path) {
-        java.util.Map<String, String> m = new java.util.HashMap<>();
-        int q = path.indexOf('?');
-        if (q < 0) return m;
-        for (String kv : path.substring(q + 1).split("&")) {
-            int e = kv.indexOf('=');
-            if (e > 0) m.put(kv.substring(0, e), kv.substring(e + 1));
-            else if (!kv.isEmpty()) m.put(kv, "1");
-        }
-        return m;
-    }
-
-    static int intOr(String v) {
-        try { return v == null ? 0 : Integer.parseInt(v.trim()); } catch (NumberFormatException e) { return 0; }
     }
 }

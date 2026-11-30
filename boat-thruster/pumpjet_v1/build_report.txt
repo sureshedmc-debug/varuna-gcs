@@ -1,0 +1,5 @@
+thruster_duct: 76813 triangles, non-manifold edges 0, volume 110.3 cm3 (~140 g PETG solid), size 100.0 x 61.0 x 75.0 mm
+thruster_rotor_RH: 14913 triangles, non-manifold edges 0, volume 9.1 cm3 (~12 g PETG solid), size 19.0 x 43.9 x 43.8 mm
+thruster_stator_RH: 12384 triangles, non-manifold edges 0, volume 10.6 cm3 (~13 g PETG solid), size 27.5 x 48.1 x 48.1 mm
+thruster_rotor_LH: 14913 triangles, non-manifold edges 0, volume 9.1 cm3 (~12 g PETG solid), size 19.0 x 43.9 x 43.8 mm
+thruster_stator_LH: 12384 triangles, non-manifold edges 0, volume 10.6 cm3 (~13 g PETG solid), size 27.5 x 48.1 x 48.1 mm

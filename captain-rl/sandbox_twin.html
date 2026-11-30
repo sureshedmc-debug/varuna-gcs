@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VARUNA Captain Game - twin thrusters</title>
+<style>
+:root { --bg:#0b111a; --panel:rgba(12,20,32,.88); --line:#2a3b52; --text:#e2ebf6; --dim:#8fa6bf; --accent:#76b900; --warn:#ffc857; --bad:#ff5a4e; }
+* { box-sizing:border-box; }
+html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:13px/1.4 system-ui, Segoe UI, sans-serif; overflow:hidden; }
+canvas { position:fixed; inset:0; width:100%; height:100%; cursor:crosshair; }
+.hud { position:fixed; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 12px; }
+#top { top:10px; left:10px; right:10px; display:flex; gap:4px 16px; flex-wrap:wrap; align-items:baseline; }
+#top h1 { font-size:15px; margin:0; color:var(--accent); }
+.s { color:var(--dim); } .s b { color:var(--text); }
+#side { bottom:10px; left:10px; width:min(320px, calc(100% - 20px)); }
+.row { display:flex; justify-content:space-between; gap:12px; color:var(--dim); } .row b { color:var(--text); }
+.bar { height:7px; background:#1d2a3b; border-radius:3px; overflow:hidden; margin:2px 0 6px; } .bar i { display:block; height:100%; background:var(--accent); }
+.esc { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+#doing { font-size:14px; font-weight:600; margin-bottom:6px; }
+#msg { color:var(--warn); margin-top:6px; min-height:1.4em; }
+#ctl { bottom:10px; right:10px; width:min(330px, calc(100% - 20px)); display:flex; flex-direction:column; gap:7px; }
+.grp { display:flex; flex-wrap:wrap; gap:6px; }
+button { background:#18263a; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 10px; font:inherit; cursor:pointer; }
+button:hover { border-color:var(--accent); }
+button.on { background:var(--accent); color:#0b111a; border-color:var(--accent); font-weight:600; }
+label { color:var(--dim); display:flex; align-items:center; gap:8px; }
+label input[type=range] { flex:1; }
+label b { color:var(--text); min-width:58px; text-align:right; }
+#keys { color:var(--dim); font-size:12px; }
+#wait { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); color:var(--dim); }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="wait">starting... (is sandbox_twin.py running?)</div>
+<div class="hud" id="top">
+  <h1>VARUNA · captain game</h1>
+  <span class="s">captain <b id="label">-</b></span>
+  <span class="s">world <b id="world">-</b></span>
+  <span class="s">boat <b id="mass">-</b></span>
+  <span class="s">real time · <b>no training</b></span>
+  <span class="s">click the water = drop a bottle · scroll = zoom · drag = pan</span>
+</div>
+<div class="hud" id="side">
+  <div id="doing">-</div>
+  <div class="esc">
+    <div><div class="row">left ESC <b id="escl">-</b></div><div class="bar"><i id="escLb"></i></div></div>
+    <div><div class="row">right ESC <b id="escr">-</b></div><div class="bar"><i id="escRb"></i></div></div>
+  </div>
+  <div class="row">throttle <b id="thr">-</b> · steer <b id="steer">-</b></div>
+  <div class="row">scoop <b id="ramp">-</b></div>
+  <div class="row">on the scoop <b id="load">-</b> · in the bin <b id="bin">-</b></div>
+  <div class="row">plastic in the water <b id="left">-</b> · camera knows <b id="seen">-</b></div>
+  <div class="row">speed <b id="spd">-</b> · current <b id="cur">-</b></div>
+  <div class="row">binned <b id="binned">-</b> · crashes <b id="crash">-</b></div>
+  <div class="row">scoop jams <b id="jams">-</b> · wall-guard takeovers <b id="guards">-</b></div>
+  <div id="msg"></div>
+</div>
+<div class="hud" id="ctl">
+  <div class="grp"><button id="mPool">Pool 10x6 ft</button><button id="mRiver">River</button><button id="bNew">New world</button></div>
+  <div class="grp"><button id="dCap">Captain drives</button><button id="dYou">I drive</button><button id="bFollow">Follow boat</button></div>
+  <div id="keys">I drive: W / Up = throttle · A D / Left Right = steer (one motor) · Space = scoop down/up · T = tip into bin</div>
+  <div class="grp"><button id="bRand">Drop 4 bottles</button><button id="bClear">Clear water</button><button id="bStart">Back to start</button><button id="bKick">Kick the boat</button></div>
+  <label>current <input id="sCur" type="range" min="0" max="1.5" step="0.05"><b id="vCur">-</b></label>
+  <label>wind <input id="sWind" type="range" min="-6" max="6" step="0.5" value="0"><b id="vWind">0 m/s</b></label>
+  <label><input id="cDrone" type="checkbox" checked> drone on deck (+1.85 kg)</label>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+let S = null, prev = null, gotAt = 0, view = { x: 0, y: 0, s: 120 }, follow = false, lastMode = null, trail = [];
+const post = (path, body) => fetch(path, { method: 'POST', body: JSON.stringify(body) }).catch(() => {});
+const cmd = body => post('/cmd', body);
+
+function resize() { cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio; }
+addEventListener('resize', resize); resize();
+
+// world (x along pos[0], y along pos[1]) -> screen; x points right, y points down (a true rotation of north-up)
+const W2S = (x, y) => [cv.width / 2 + (x - view.x) * view.s * devicePixelRatio, cv.height / 2 + (y - view.y) * view.s * devicePixelRatio];
+const S2W = (px, py) => [view.x + (px * devicePixelRatio - cv.width / 2) / (view.s * devicePixelRatio), view.y + (py * devicePixelRatio - cv.height / 2) / (view.s * devicePixelRatio)];
+
+function fit() {
+  if (!S) return;
+  const xs = S.poly.map(p => p[0]), ys = S.poly.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  if (S.mode === 'pool') {
+    view = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, s: Math.min(innerWidth * 0.62 / (x1 - x0), innerHeight * 0.6 / (y1 - y0)) };
+    follow = false;
+  } else { view = { x: S.pos[0], y: S.pos[1], s: 22 }; follow = true; }
+}
+
+async function poll() {
+  try {
+    const j = await (await fetch('/state?' + Date.now())).json();
+    if (j && j.pos) {
+      if (S && j.k < S.k) trail = [];
+      prev = S; S = j; gotAt = performance.now();
+      $('wait').style.display = 'none';
+      if (S.mode !== lastMode) { lastMode = S.mode; trail = []; fit(); }
+      const last = trail[trail.length - 1];
+      if (!last || Math.hypot(last[0] - S.pos[0], last[1] - S.pos[1]) > 0.03 || (S.mode === 'river' && Math.hypot(last[0] - S.pos[0], last[1] - S.pos[1]) > 0.2)) trail.push(S.pos.slice());
+      if (last && Math.hypot(last[0] - S.pos[0], last[1] - S.pos[1]) > 2) trail = [S.pos.slice()];
+      if (trail.length > 600) trail.shift();
+      hud();
+    }
+  } catch (e) {}
+  setTimeout(poll, 50);
+}
+
+const pct = v => Math.round(v * 100) + '%';
+function hud() {
+  $('label').textContent = S.label;
+  $('world').textContent = S.mode === 'pool' ? '10 x 6 ft pool (no GPS)' : 'river';
+  $('mass').textContent = S.mass + ' kg' + (S.drone ? ' with drone' : '');
+  $('doing').textContent = (S.driver === 'you' ? 'YOU drive · ' : 'Captain · ') + S.doing;
+  $('doing').style.color = S.guard ? 'var(--warn)' : S.jam ? 'var(--bad)' : '#fff';
+  $('escl').textContent = pct(S.esc_l) + ' of cap'; $('escLb').style.width = pct(S.esc_l);
+  $('escr').textContent = pct(S.esc_r) + ' of cap'; $('escRb').style.width = pct(S.esc_r);
+  $('thr').textContent = pct(S.thr); $('steer').textContent = (S.steer >= 0 ? '+' : '') + S.steer.toFixed(2);
+  $('ramp').textContent = S.jam ? 'JAMMED ON THE WALL' : S.ramp > 0.85 ? 'down (collecting)' : S.ramp > 0.1 ? 'moving' : S.ramp < -0.5 ? 'tipped back' : 'up';
+  $('load').textContent = S.ramp_load; $('bin').textContent = S.bin;
+  $('left').textContent = S.bottles.length; $('seen').textContent = S.seen.length;
+  $('spd').textContent = S.u.toFixed(2) + ' m/s';
+  $('cur').textContent = S.mode === 'river' ? Math.abs(S.current[0]).toFixed(2) + ' m/s' : 'none';
+  $('binned').textContent = S.totals.binned; $('crash').textContent = S.totals.crashes + (S.mode === 'pool' ? ' wall touches' : ' bank hits');
+  $('jams').textContent = S.totals.jams; $('guards').textContent = S.totals.guard;
+  $('msg').textContent = S.msg;
+  $('mPool').classList.toggle('on', S.mode === 'pool'); $('mRiver').classList.toggle('on', S.mode === 'river');
+  $('dCap').classList.toggle('on', S.driver === 'captain'); $('dYou').classList.toggle('on', S.driver === 'you');
+  $('bFollow').classList.toggle('on', follow);
+  if (document.activeElement !== $('sCur')) $('sCur').value = Math.abs(S.current[0]);
+  $('vCur').textContent = S.mode === 'river' ? Math.abs(S.current[0]).toFixed(2) + ' m/s' : 'river only';
+  $('sCur').disabled = S.mode !== 'river';
+  $('cDrone').checked = S.drone;
+}
+
+function inside(P, x, y) { let c = false; for (let a = 0, z = P.length - 1; a < P.length; z = a++) { const [xa, ya] = P[a], [xz, yz] = P[z]; if ((ya > y) !== (yz > y) && x < (xz - xa) * (y - ya) / (yz - ya) + xa) c = !c; } return c; }
+const lerpAng = (a, b, f) => a + ((((b - a) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI) * f;
+
+function draw() {
+  requestAnimationFrame(draw);
+  ctx.fillStyle = '#5b6b4a'; ctx.fillRect(0, 0, cv.width, cv.height);   // land / deck
+  if (!S) return;
+  const f = prev ? Math.min(1, (performance.now() - gotAt) / 50) : 1;
+  const px = prev ? prev.pos[0] + (S.pos[0] - prev.pos[0]) * f : S.pos[0];
+  const py = prev ? prev.pos[1] + (S.pos[1] - prev.pos[1]) * f : S.pos[1];
+  const ps = prev ? lerpAng(prev.psi, S.psi, f) : S.psi;
+  if (follow) { view.x += (px - view.x) * 0.15; view.y += (py - view.y) * 0.15; }
+  const k = view.s * devicePixelRatio;
+  // water
+  ctx.beginPath(); S.poly.forEach((p, i) => { const [a, b] = W2S(p[0], p[1]); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); }); ctx.closePath();
+  ctx.fillStyle = S.mode === 'pool' ? '#2a8fc4' : '#2f6f8f'; ctx.fill();
+  ctx.lineWidth = Math.max(2, 0.06 * k); ctx.strokeStyle = S.mode === 'pool' ? '#dfe8ef' : '#3d4f2c'; ctx.stroke();
+  // current arrows
+  if (S.mode === 'river' && Math.abs(S.current[0]) > 0.01) {
+    const step = Math.max(3, 90 / view.s), [wx0, wy0] = S2W(0, 0), [wx1, wy1] = S2W(innerWidth, innerHeight);
+    ctx.strokeStyle = 'rgba(200,230,255,.35)'; ctx.lineWidth = 1.5 * devicePixelRatio;
+    const L = Math.min(2.2, Math.abs(S.current[0]) * 2.5) * Math.sign(S.current[0]);
+    for (let x = Math.floor(wx0 / step) * step; x < wx1; x += step)
+      for (let y = Math.floor(wy0 / step) * step; y < wy1; y += step) {
+        if (!inside(S.poly, x, y)) continue;
+        const [a, b] = W2S(x, y), [c, d] = W2S(x + L, y);
+        ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d);
+        const h = 0.3 * Math.sign(L) * k; ctx.moveTo(c, d); ctx.lineTo(c - h, d - h * 0.6); ctx.moveTo(c, d); ctx.lineTo(c - h, d + h * 0.6); ctx.stroke();
+      }
+  }
+  // weeds
+  for (const [x, y, r] of S.weeds || []) { const [a, b] = W2S(x, y); ctx.fillStyle = 'rgba(40,110,40,.55)'; ctx.beginPath(); ctx.arc(a, b, r * k, 0, 7); ctx.fill(); }
+  // start spot
+  { const [a, b] = W2S(S.home[0], S.home[1]); ctx.strokeStyle = '#fff'; ctx.setLineDash([4, 4]); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(a, b, Math.max(8, (S.mode === 'pool' ? 0.3 : 2) * k), 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#fff'; ctx.font = `${12 * devicePixelRatio}px system-ui`; ctx.fillText('start', a + 10, b - 10); }
+  // trail
+  if (trail.length > 1) { ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 2 * devicePixelRatio; ctx.beginPath(); trail.forEach((p, i) => { const [a, b] = W2S(p[0], p[1]); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); }); ctx.stroke(); }
+  // camera cone
+  { const [a, b] = W2S(px, py), R = S.cam[1] * k; ctx.fillStyle = 'rgba(255,255,200,.07)'; ctx.beginPath(); ctx.moveTo(a, b); ctx.arc(a, b, R, ps - S.cam[0], ps + S.cam[0]); ctx.closePath(); ctx.fill(); }
+  // bottles + what the camera remembers
+  for (const [x, y] of S.bottles) { const [a, b] = W2S(x, y), r = Math.max(4, 0.05 * k); ctx.fillStyle = '#9fe8ff'; ctx.strokeStyle = '#0b3550'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(a, b, r * 1.6, r, 0.6, 0, 7); ctx.fill(); ctx.stroke(); }
+  for (const [x, y] of S.seen) { const [a, b] = W2S(x, y); ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(a, b, Math.max(9, 0.12 * k), 0, 7); ctx.stroke(); }
+  // where the boat THINKS it is (pool: dead reckoning, no GPS)
+  if (S.est) boatShape(S.est[0], S.est[1], S.est[2], true);
+  boatShape(px, py, ps, false);
+}
+
+function boatShape(x, y, psi, ghost) {
+  const k = view.s * devicePixelRatio, [a, b] = W2S(x, y), L = S.boat[0] * k, B = S.boat[1] * k;
+  const sc = Math.max(1, 26 / L);            // keep the boat visible when zoomed out
+  ctx.save(); ctx.translate(a, b); ctx.rotate(psi); ctx.scale(sc, sc);
+  if (ghost) { ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.5 / sc; ctx.strokeRect(-L / 2, -B / 2, L, B); ctx.restore(); return; }
+  // thrust jets (stern, each motor)
+  for (const [side, v] of [[-1, S.esc_l], [1, S.esc_r]]) {
+    const yy = side * 0.10 * k;
+    ctx.fillStyle = '#333'; ctx.fillRect(-L / 2 - 0.06 * k, yy - 0.025 * k, 0.08 * k, 0.05 * k);
+    if (v > 0.02) { ctx.fillStyle = `rgba(255,${180 - 120 * v},60,.85)`; ctx.beginPath(); ctx.moveTo(-L / 2 - 0.06 * k, yy - 0.02 * k); ctx.lineTo(-L / 2 - (0.08 + 0.35 * v) * k, yy); ctx.lineTo(-L / 2 - 0.06 * k, yy + 0.02 * k); ctx.fill(); }
+  }
+  // hull
+  ctx.fillStyle = '#e9eef3'; ctx.strokeStyle = '#1b2633'; ctx.lineWidth = 2 / sc;
+  ctx.beginPath(); ctx.moveTo(-L / 2, -B / 2); ctx.lineTo(L / 2 - 0.08 * k, -B / 2); ctx.lineTo(L / 2, -B / 2 + 0.06 * k); ctx.lineTo(L / 2, B / 2 - 0.06 * k); ctx.lineTo(L / 2 - 0.08 * k, B / 2); ctx.lineTo(-L / 2, B / 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#4a5a6a'; ctx.fillRect(-L * 0.3, -B * 0.3, L * 0.45, B * 0.6);       // electronics cover
+  // scoop at the bow: length shows how far down it is
+  const down = Math.max(0, S.ramp), tip = Math.max(0, -S.ramp);
+  const len = (0.06 + 0.16 * down) * k, w = B * 0.85;
+  ctx.fillStyle = S.jam ? ((performance.now() / 150 | 0) % 2 ? '#ff3b30' : '#7a1d18') : down > 0.85 ? '#5ec2a0' : tip > 0.5 ? '#f39c4a' : '#b9c4cf';
+  ctx.beginPath(); ctx.moveTo(L / 2, -w / 2); ctx.lineTo(L / 2 + len, -w / 2 - 0.04 * k); ctx.lineTo(L / 2 + len, w / 2 + 0.04 * k); ctx.lineTo(L / 2, w / 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // the drone on the cover
+  if (S.drone) {
+    ctx.strokeStyle = '#222'; ctx.lineWidth = 3 / sc; const r = 0.16 * k;
+    ctx.beginPath(); ctx.moveTo(-r, -r); ctx.lineTo(r, r); ctx.moveTo(-r, r); ctx.lineTo(r, -r); ctx.stroke();
+    ctx.fillStyle = 'rgba(30,30,30,.35)'; for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { ctx.beginPath(); ctx.arc(dx * r, dy * r, 0.07 * k, 0, 7); ctx.fill(); }
+  }
+  if (S.guard) { ctx.strokeStyle = '#ffc857'; ctx.lineWidth = 4 / sc; ctx.strokeRect(-L / 2 - 4, -B / 2 - 4, L + 8, B + 8); }
+  ctx.restore();
+}
+
+// mouse: click = bottle, drag = pan, wheel = zoom
+let down = null;
+cv.addEventListener('mousedown', e => { down = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false }; });
+addEventListener('mousemove', e => { if (!down) return; const dx = e.clientX - down.x, dy = e.clientY - down.y;
+  if (Math.hypot(dx, dy) > 4) { down.moved = true; follow = false; view.x = down.vx - dx / view.s; view.y = down.vy - dy / view.s; } });
+addEventListener('mouseup', e => { if (down && !down.moved && e.target === cv) { const [x, y] = S2W(e.clientX, e.clientY); cmd({ do: 'bottle', n: x, e: y }); } down = null; });
+cv.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = S2W(e.clientX, e.clientY); view.s *= Math.exp(-e.deltaY * 0.0015); view.s = Math.max(3, Math.min(600, view.s));
+  const [x2, y2] = S2W(e.clientX, e.clientY); view.x += x - x2; view.y += y - y2; }, { passive: false });
+
+// buttons
+$('mPool').onclick = () => cmd({ do: 'mode', mode: 'pool' });
+$('mRiver').onclick = () => cmd({ do: 'mode', mode: 'river' });
+$('bNew').onclick = () => { lastMode = null; cmd({ do: 'new' }); };
+$('dCap').onclick = () => cmd({ do: 'driver', driver: 'captain' });
+$('dYou').onclick = () => { cmd({ do: 'driver', driver: 'you' }); cv.focus(); };
+$('bFollow').onclick = () => { follow = !follow; if (!follow) fit(); };
+$('bRand').onclick = () => cmd({ do: 'random', count: 4 });
+$('bClear').onclick = () => cmd({ do: 'clear' });
+$('bStart').onclick = () => { trail = []; cmd({ do: 'start' }); };
+$('bKick').onclick = () => cmd({ do: 'kick' });
+$('sCur').oninput = e => cmd({ do: 'current', v: +e.target.value });
+$('sWind').oninput = e => { $('vWind').textContent = (+e.target.value).toFixed(1) + ' m/s'; cmd({ do: 'wind', v: +e.target.value }); };
+$('cDrone').onchange = e => cmd({ do: 'drone', on: e.target.checked });
+
+// keyboard driving
+const held = new Set(); let scoopDown = false;
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  const key = e.key.toLowerCase();
+  if (key === ' ') { scoopDown = !scoopDown; e.preventDefault(); }
+  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) e.preventDefault();
+  held.add(key);
+});
+addEventListener('keyup', e => held.delete(e.key.toLowerCase()));
+addEventListener('blur', () => held.clear());
+setInterval(() => {
+  if (!S || S.driver !== 'you') return;
+  const thr = held.has('w') || held.has('arrowup') ? 1 : 0;
+  const steer = (held.has('d') || held.has('arrowright') ? 1 : 0) - (held.has('a') || held.has('arrowleft') ? 1 : 0);
+  const ramp = held.has('t') ? 2 : scoopDown ? 0 : 1;
+  post('/keys', { thr, steer, ramp });
+}, 60);
+
+poll(); draw();
+</script>
+</body>
+</html>

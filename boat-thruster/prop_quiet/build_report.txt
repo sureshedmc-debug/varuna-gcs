@@ -1,0 +1,6 @@
+62 mm, 4 blades, pitch 52.1 mm at 0.7R (P/D 0.84) -> 40.6 at tip, skew 30 deg, blades x 0.3..9.0 mm (nozzle vanes at 12.5)
+blade area ratio 0.61; chord 12 -> 31 mm; thickness 3.0 -> 1.2 mm; pitch angle 40 -> 12 deg
+prop_quiet_M5_RH: 9684 triangles, non-manifold edges 0, 5.1 cm3 (~7 g PETG solid), 10.5 x 62.0 x 62.0 mm
+prop_quiet_M5_LH: 9684 triangles, non-manifold edges 0, 5.1 cm3 (~7 g PETG solid), 10.5 x 62.0 x 62.0 mm
+prop_quiet_3mm_RH: 9300 triangles, non-manifold edges 0, 5.9 cm3 (~7 g PETG solid), 10.5 x 62.0 x 62.0 mm
+prop_quiet_3mm_LH: 9300 triangles, non-manifold edges 0, 5.9 cm3 (~7 g PETG solid), 10.5 x 62.0 x 62.0 mm

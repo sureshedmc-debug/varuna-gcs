@@ -56,6 +56,19 @@ function queued(fn) {
   return run
 }
 
+// A size x size picture's RGBA bytes -> the model's input: planar RGB / 255 floats
+// (the same numbers pixelsToInput in nativeAI.js made on the page before).
+function rgbaTensor(ort, data, dims) {
+  const area = Number(dims[2]) * Number(dims[3])
+  const buf = new Float32Array(3 * area)
+  for (let i = 0; i < area; i++) {
+    buf[i] = data[i * 4] / 255
+    buf[area + i] = data[i * 4 + 1] / 255
+    buf[area * 2 + i] = data[i * 4 + 2] / 255
+  }
+  return new ort.Tensor('float32', buf, dims)
+}
+
 async function create(url) {
   const ort = await loadOrt()
   return queued(async () => {
@@ -87,7 +100,7 @@ self.onmessage = async ({ data: msg }) => {
       const session = sessions.get(msg.id)
       if (!session) throw new Error('model released')
       const feeds = {}
-      for (const [name, t] of Object.entries(msg.feeds)) feeds[name] = new ort.Tensor(t.type, t.data, t.dims)
+      for (const [name, t] of Object.entries(msg.feeds)) feeds[name] = t.type === 'rgba' ? rgbaTensor(ort, t.data, t.dims) : new ort.Tensor(t.type, t.data, t.dims)
       const result = await queued(() => session.run(feeds))
       const outputs = {}
       const transfer = []

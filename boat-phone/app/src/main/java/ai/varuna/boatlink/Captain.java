@@ -7,14 +7,15 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 /**
- * The trained AI captain (boat-r4/ai, reinforcement learning), in plain Java: no ML
- * library. Loads assets/captain.bin (written by boat-r4/ai/export.py) and maps the
- * 63 numbers the phone knows about the boat to throttle, steer and a ramp choice.
+ * A trained AI captain (captain-rl, reinforcement learning), in plain Java: no ML
+ * library. Loads an assets/*.bin written by captain-rl/export.py (captain_pool_twin.bin:
+ * the pool, 63 inputs; captain_twin.bin: the merged pool + river captain, 64 inputs) and
+ * maps the numbers the phone knows about the boat to throttle, steer and a scoop choice.
  *
  *   x = clip((obs - mean) / std, -8, 8); every layer: x = W x + b, ELU except the last
  *   throttle = clip((x0 + 1) / 2, 0, 1); steer = clip(x1, -1, 1); ramp = argmax(x2..x4)
  *
- * This class only does the maths. It has no way to reach the boat brain.
+ * This class only does the maths (BoatBrain decides what reaches the Pixhawk).
  */
 final class Captain {
     static final int RAMP_LOWER = 0, RAMP_HOLD = 1, RAMP_TIP = 2;

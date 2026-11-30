@@ -104,10 +104,13 @@ export function boxGround(box, w, h, cfg) {
 }
 
 const DEFAULTS = {
-  conf: 0.45, // a box must score this to count as evidence
-  sureScore: 0.8, // …or this much, and one sighting is enough
-  minHits: 2, // sightings in a row before an item may be acted on
+  conf: 0.3, // a box must score this to count as evidence (2 passes in a row)
+  sureScore: 0.6, // …or this much, and one sighting is enough (start at once)
+  minHits: 1, // sightings in a row before an item may be acted on (1 = move on the first)
   lostMs: 1200, // lock survives this long with the item out of sight
+  // A lock seen only ONCE so far (the boat moved on its first sighting) that the
+  // next passes don't see again was a ghost (glare, a splash): let it go this soon.
+  firstLostMs: 450,
   maxM: 15, // farther away than this: the distance estimate is not worth acting on
   centreFrac: 0.35, // |right| / forward must be under this to be in the boat's path
   smooth: 0.45, // weight of each new distance reading
@@ -160,7 +163,7 @@ export class PlasticLock {
     // Where the box is in the picture (0..1): the boat checks it against the
     // scoop's mouth before it closes the scoop.
     const nbox = w > 0 && h > 0 ? [b.x1 / w, b.y1 / h, b.x2 / w, b.y2 / h].map((v) => Math.round(Math.min(1, Math.max(0, v)) * 1000) / 1000) : null
-    return { ...ground, id: b.id, label: b.label, score, hits, seenEnough, frac, offX, nbox }
+    return { ...ground, id: b.id, label: b.label, score, hits, seenEnough, frac, offX, nbox, seenNow: b.seenNow !== false }
   }
 
   /**
@@ -173,9 +176,13 @@ export class PlasticLock {
       const c = this.candidate(b, w, h, cfg)
       if (c) cands.push(c)
     }
+    const fresh = cands.filter((c) => c.seenNow)
     const held = this.lock
     if (held) {
-      const same = cands.find((c) => c.id === held.id)
+      // The tracker keeps handing back a box for a moment after the model stops
+      // seeing it: only a box found in THIS pass is a new sighting (otherwise a
+      // one-frame ghost would count as "seen twice").
+      const same = fresh.find((c) => c.id === held.id)
       if (same) {
         // Smooth the distance: single detections jitter, the boat should not.
         // (No distance on either side: take the new reading as it is.)
@@ -195,16 +202,22 @@ export class PlasticLock {
         }
         return this.view(now)
       }
-      if (now - held.lastSeen <= this.lostMs) return this.view(now) // a few blind frames: keep going
+      if (now - held.lastSeen <= this.lostFor(held)) return this.view(now) // a few blind frames: keep going
       this.lock = null
     }
     if (now < this.cooldownUntil) return null
-    // Nothing locked: take the surest, nearest item that has been seen enough.
-    const ready = cands.filter((c) => c.seenEnough)
+    // Nothing locked: take the surest, nearest item that has been seen enough
+    // and is in sight in this very pass.
+    const ready = fresh.filter((c) => c.seenEnough)
     if (!ready.length) return null
     const best = ready.reduce((a, b) => (pick(b) > pick(a) ? b : a))
     this.lock = { ...best, firstSeen: now, lastSeen: now, seen: 1, closing: null }
     return this.view(now)
+  }
+
+  /** How long this lock survives out of sight: short until it has been seen twice. */
+  lostFor(l) {
+    return (l?.seen || 0) <= 1 ? Math.min(this.lostMs, this.firstLostMs) : this.lostMs
   }
 
   /** The lock as the boat is told about it. */
@@ -233,7 +246,7 @@ export class PlasticLock {
       box: l.nbox || null, // [x1, y1, x2, y2] as fractions of the picture
       // The boat acts on this only when it is true: class, confidence and
       // evidence all passed, and the item is in sight now or was a moment ago.
-      confirmed: ageMs <= this.lostMs,
+      confirmed: ageMs <= this.lostFor(l),
     }
   }
 }

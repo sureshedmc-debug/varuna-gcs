@@ -84,7 +84,7 @@
   background: rgba(255, 255, 255, 0.84); border: 1px solid rgba(255, 255, 255, 0.9);
   -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
   box-shadow: 0 18px 44px rgba(4, 30, 40, 0.3);
-  animation: vl-bob 5.5s ease-in-out infinite;
+  /* no bob: moving a backdrop-blurred card re-blurs the hero video every frame (the main home-page jank) */
   transition: box-shadow .2s, background .2s;
 }
 .vl-float-plan:hover { background: #fff; box-shadow: 0 22px 52px rgba(4, 30, 40, 0.38); }
@@ -113,10 +113,15 @@
 .vl-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
 .vl-dot.cyan { background: #67e8f9; box-shadow: 0 0 8px 2px rgba(103, 232, 249, 0.6); }
 .vl-dot.saffron { background: #ff9933; box-shadow: 0 0 8px 2px rgba(255, 153, 51, 0.55); }
-.vl-dot.live { background: #4ade80; animation: vl-live 2s ease-out infinite; }
+.vl-dot.live { position: relative; background: #4ade80; }
+/* the ring grows with transform/opacity (GPU) instead of an animated box-shadow (a repaint every frame) */
+.vl-dot.live::after {
+  content: ''; position: absolute; inset: 0; border-radius: 50%; background: rgba(74, 222, 128, 0.6);
+  animation: vl-live 2s ease-out infinite; will-change: transform, opacity;
+}
 @keyframes vl-live {
-  0% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.6); }
-  100% { box-shadow: 0 0 0 9px rgba(74, 222, 128, 0); }
+  0% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(4); opacity: 0; }
 }
 
 .vl-hero-scroll {
@@ -153,7 +158,7 @@
   .vl-status-row { grid-template-columns: 1fr; margin: 12px 12px 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .vl-float-plan, .vl-hero-scroll span, .vl-dot.live { animation: none; }
+  .vl-hero-scroll span, .vl-dot.live::after { animation: none; }
 }
 
 /* ── Small round button (Hide telemetry & stats) ── */

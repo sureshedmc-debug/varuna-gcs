@@ -24,6 +24,9 @@ const ALLOW = [
   /arcgisonline\.com/i,
   /\.ts\.net\b/i,
   /\b100\.(6[4-9]|[7-9]\d|1[0-1]\d|12[0-7])\.\d{1,3}\.\d{1,3}/,
+  // the desktop app's own backends ON THIS COMPUTER (System tab "Boat / Drone on this computer":
+  // boat hub 8001, drone backend 8000) - intentional, chosen by the user, not a dev leak
+  /127\.0\.0\.1:800[01]\b/,
 ]
 const CONTEXT_RADIUS = 40
 
@@ -49,13 +52,14 @@ try {
 for (const f of files) {
   const text = readFileSync(f, 'utf8')
   for (const re of FORBIDDEN) {
-    const m = re.exec(text)
-    if (!m) continue
-    const start = Math.max(0, m.index - CONTEXT_RADIUS)
-    const context = text.slice(start, m.index + m[0].length + CONTEXT_RADIUS)
-    if (!ALLOW.some((a) => a.test(context))) {
-      console.error(`✗ ${f}: found forbidden token "${m[0]}" (…${context}…)`)
-      bad++
+    // every match, not just the first (an allowed one must not hide a real leak later in the file)
+    for (const m of text.matchAll(new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g'))) {
+      const start = Math.max(0, m.index - CONTEXT_RADIUS)
+      const context = text.slice(start, m.index + m[0].length + CONTEXT_RADIUS)
+      if (!ALLOW.some((a) => a.test(context))) {
+        console.error(`✗ ${f}: found forbidden token "${m[0]}" (…${context}…)`)
+        bad++
+      }
     }
   }
 }

@@ -1,0 +1,6 @@
+navy_duct_spine: 3339 triangles, non-manifold edges 0, 39.9 cm3 (~51 g PETG solid), 112.0 x 69.0 x 80.5 mm
+navy_spider: 2640 triangles, non-manifold edges 0, 5.3 cm3 (~7 g PETG solid), 7.0 x 64.9 x 64.9 mm
+navy_rotor: 22563 triangles, non-manifold edges 0, 9.8 cm3 (~13 g PETG solid), 14.0 x 62.0 x 62.0 mm
+navy_nozzle: 3752 triangles, non-manifold edges 0, 38.1 cm3 (~48 g PETG solid), 34.0 x 70.0 x 70.0 mm
+navy_motor_pod: 861 triangles, non-manifold edges 0, 4.4 cm3 (~6 g PETG solid), 14.0 x 32.0 x 46.0 mm
+navy_rotor_LH: 22563 triangles, non-manifold edges 0, 9.8 cm3 (~13 g PETG solid), 14.0 x 62.0 x 62.0 mm

@@ -19,7 +19,7 @@ import { buildHotspotPlan, clusterHotspots } from '../hotspots'
 import { getImpactStats } from '../impactStats'
 import { resolvePeriod, filterByDateRange, summarizeSightings } from '../trashQuery'
 
-const TABS = ['home', 'live', 'mission', 'boat', 'vision', 'detections', 'replay', 'data', 'system']
+const TABS = ['home', 'live', 'mission', 'boat', 'vision', 'water', 'detections', 'replay', 'data', 'system']
 const ASSIST_MAX_TAKEOFF = 30 // m
 const S = { OBJECT: 'object', STRING: 'string', NUMBER: 'number' }
 
@@ -35,7 +35,7 @@ const DECLARATIONS = [
     description: 'Switch the app to a tab.',
     parameters: {
       type: S.OBJECT,
-      properties: { tab: { type: S.STRING, enum: TABS, description: 'home = Home dashboard, live = Live camera, mission = Missions planner, boat = Boat (live boat camera, waste matching, live messages, START/STOP), vision = Boat Vision (boat camera AI settings: homing, catch counter), detections, replay = mission replay, data = saved records, system' } },
+      properties: { tab: { type: S.STRING, enum: TABS, description: 'home = Home dashboard, live = Live camera, mission = Missions planner, boat = Boat (live boat camera, waste matching, live messages, START/STOP), vision = Boat Vision (boat camera AI settings: homing, catch counter), water = Water Quality (live turbidity / NTU from the probe on the boat, saved readings, calibration), detections, replay = mission replay, data = saved records, system' } },
       required: ['tab'],
     },
   },

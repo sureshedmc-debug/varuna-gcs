@@ -33,15 +33,17 @@ import { SIG, matchScore, signature } from './targetMatch'
 import { getDroneCrop } from './droneTargets'
 import { BoxTracker } from './track'
 import { MOTION_W, greyOf, estimateShift } from './frameMotion'
-import { PlasticLock, plasticClassIds } from './boatTarget'
+import { PlasticLock, plasticClassIds, isPlastic } from './boatTarget'
 import { createLearner, boxFeatures, cropInfo, learnerEnabled } from './feedbackLearner'
 
 // Detection passes per second. Each pass is tracked, judged and sent to the
-// boat, so this is also how fast the boat learns that plastic is there: at 6
-// the two sightings an item needs take about a third of a second. The AI runs
-// in its own loop and never runs two passes at once, so a slower computer
-// simply does fewer passes instead of falling behind.
-const PLASTIC_HZ = 6
+// boat, so this is also how fast the boat learns that plastic is there: one
+// sighting starts the boat (2026-12-06), so at 10 it reacts within ~0.1 s of the
+// item appearing. The AI runs in its own loop and never runs two passes at once,
+// so a slower computer simply does fewer passes instead of falling behind.
+// (floating.onnx takes ~23 ms a pass: 10 a second loads the GPU less than 6 of
+// the old 52 ms plastic.onnx did.)
+const PLASTIC_HZ = 10
 // The Live tab's extra layers (WebcamDetect.jsx), the same values:
 //  * people: the face and person models; a plastic box on a face, or touching
 //    a person at all, is dropped - the boat must never go for a person;
@@ -49,6 +51,9 @@ const PLASTIC_HZ = 6
 //    dropped here too ('hide'); a box that looks like one but isn't certain
 //    ('explore') is shown but never moves the boat.
 const HUMAN_EVERY_MS = 350
+// The Live tab's bottle finder: the general (COCO) model's bottles, from the same
+// pass that finds people, added to the TACO boxes (same threshold as the Live tab).
+const ITEM_CONF = 0.35
 const FACE_CONF = 0.7
 const PERSON_CONF = 0.7
 const FACE_SUPPRESS_IOU = 0.2
@@ -59,6 +64,7 @@ const LEARNER_REFRESH_MS = 5000 // pick up new ✔/✖ answers given on the Live
 // pieces, in turn, like the Live tab's long-range scan), so a far item is seen
 // two to three times bigger; each piece's boxes count for LR_TILE_TTL_MS.
 const MATCH_GATES_LOCK = false // true: with a drone picture, only plastic that matches it may lock
+const SEND_OBSERVE = false     // true: post every pass to the old boat-pi backend (/api/vision/observe)
 const LR_TILES = 3
 const LR_OVERLAP = 0.35
 const LR_FAR_BAND = 0.6 // the far water: the top 60% of the picture (above the ramp)
@@ -145,8 +151,8 @@ function applyLockConfig(r) {
   const cfg = r.cfg || {}
   const floor = Number(r.plastic?.meta?.recommendedConf) || 0
   r.lock.set({
-    conf: Math.max(floor, Number(cfg.camera_plastic_conf) || 0.45),
-    minHits: Math.max(1, Number(cfg.camera_plastic_hits) || 2),
+    conf: Math.max(floor, Number(cfg.camera_plastic_conf) || 0.3), // 0.45 locked too late (bottles score 0.25-0.45 until close)
+    minHits: Math.max(1, Number(cfg.camera_plastic_hits) || 1), // 1: move on the first sighting (no wait)
     lostMs: Math.max(200, (Number(cfg.camera_lock_lost_s) || 1.2) * 1000),
     maxM: cfg.camera_long_range
       ? Math.max(Number(cfg.camera_target_max_m) || 15, Number(cfg.camera_long_range_max_m) || 30)
@@ -187,7 +193,6 @@ export function startBoatVision({ cfg, sim }) {
     plastic: null,
     wildlife: null,
     grid: document.createElement('canvas'),
-    aiCanvas: document.createElement('canvas'),
     crop: document.createElement('canvas'),
     sig: document.createElement('canvas'), // SIG x SIG: candidate crops for the matcher
     homing: null, // { id, cls } from the boat's observe reply
@@ -195,7 +200,7 @@ export function startBoatVision({ cfg, sim }) {
     // Same tracking the Live tab uses: boxes keep an id across frames, so an
     // item can be required to appear in several passes before the boat acts,
     // and keeps that id while the boat drives towards it.
-    tracker: new BoxTracker({ matchIou: 0.3, smoothing: 0.5, maxAgeMs: 900, confirmHits: 2, instantScore: 0.8 }),
+    tracker: new BoxTracker({ matchIou: 0.3, smoothing: 0.5, maxAgeMs: 900, confirmHits: 1, instantScore: 0.8 }), // every box counts from its first sighting: the boat moves at once
     lock: new PlasticLock(),
     lr: { next: 0, boxes: new Map() }, // long range: next piece, each piece's last boxes
     motion: { cv: document.createElement('canvas'), prev: null, w: 0, h: 0 },
@@ -233,9 +238,18 @@ export function stopBoatVision() {
 async function loadModels(r) {
   // Plastic only: wildlife-safe mode was removed from the app (2026-11-16).
   set({ models: { plastic: 'loading', wildlife: 'off' } })
-  const { createPlasticDetector } = await import('./detector')
+  const { createPlasticDetector, DEFAULT_DETECT_MODEL, BOAT_DETECT_MODEL } = await import('./detector')
   try {
-    r.plastic = await createPlasticDetector()
+    // The floating-plastic model (public/models/floating.onnx + .json, trained on
+    // boat-view photos of floating / half-sunk bottles: training/train_floating_bottles.ipynb)
+    // when it is there; otherwise the Live tab's "TACO groups" model, whatever test
+    // model was last picked there: the boat only acts on a proven one.
+    try {
+      r.plastic = await createPlasticDetector(undefined, BOAT_DETECT_MODEL)
+    } catch (e) {
+      console.info('[boat vision] no floating model, using', DEFAULT_DETECT_MODEL, '-', e?.message || e)
+      r.plastic = await createPlasticDetector(undefined, DEFAULT_DETECT_MODEL)
+    }
     if (run !== r) return r.plastic.dispose()
     // Which of this model's classes may move the boat (a class it calls
     // "OTHERS" never does), and how sure it must be.
@@ -286,10 +300,15 @@ async function liveLayers(r, src, raw, w, h) {
       try { r.faces = await exclusive(r, () => r.face.detectFaces(src, { confThr: FACE_CONF, iouThr: 0.25 })) } catch { /* keep the last */ }
     }
     if (r.person) {
-      try { r.persons = await exclusive(r, () => r.person.detectPersons(src, { confThr: PERSON_CONF, iouThr: 0.3, frame: {} })) } catch { /* keep the last */ }
+      const frame = {} // one COCO pass for both: people and bottles
+      try { r.persons = await exclusive(r, () => r.person.detectPersons(src, { confThr: PERSON_CONF, iouThr: 0.3, frame })) } catch { /* keep the last */ }
+      try { r.items = await exclusive(r, () => r.person.detectItems(src, { confThr: ITEM_CONF, frame })) } catch { /* keep the last */ }
     }
     if (run !== r) return []
   }
+  // Like the Live tab: the general model's bottles join the TACO boxes (they are
+  // named "plastic bottle", TACO's class 0); overlapping boxes become one.
+  if (r.det && r.items?.length) raw = r.det.mergeBoxes([raw, r.items], 0.4)
   if (r.det && r.faces?.length) raw = raw.filter((t) => !r.faces.some((f) => r.det.overlapRatio(f, t) > FACE_SUPPRESS_IOU))
   // A box that IS a person (their body, their shirt) is dropped. Plastic that
   // only touches one (a bottle in a hand, an item next to a swimmer) stays
@@ -427,13 +446,18 @@ async function aiLoop(r) {
       const meta = r.latestMeta
       if (!bmp || !meta) continue
       const { w, h, frameTime } = meta
-      // Snapshot bmp synchronously onto r.aiCanvas so processLoop can swap/close r.bitmap freely.
-      if (r.aiCanvas.width !== w || r.aiCanvas.height !== h) {
-        r.aiCanvas.width = w
-        r.aiCanvas.height = h
+      // The pass gets its own copy of the decoded frame (processLoop may close
+      // r.bitmap meanwhile). The decoded frame lives in normal memory, so the
+      // shake check and the learner read its pixels without waiting for the
+      // graphics chip. Drawing it onto a page canvas first cost a full-frame copy
+      // per model, and on a GPU canvas every read stalled the whole app
+      // (measured 100-300 ms per 8 s on the Iris Xe: the "jerking").
+      const src = await createImageBitmap(bmp)
+      try {
+        await runAiPass(r, src, frameTime, w, h)
+      } finally {
+        src.close()
       }
-      r.aiCanvas.getContext('2d').drawImage(bmp, 0, 0)
-      await runAiPass(r, r.aiCanvas, frameTime, w, h)
     } catch (e) {
       if (run === r) set({ message: `Vision: ${e?.message || e}` })
     } finally {
@@ -491,6 +515,7 @@ async function runAiPass(r, srcCanvas, frameTime, w, h) {
   raw = raw.filter((b) => !wholeScene(b, w, h)).map((b) => (plausibleBox(b, w, h, maxFrac) ? b : { ...b, rl: 'explore' }))
   followShake(r, srcCanvas, w, h)
   tracked = r.tracker.update(raw, performance.now())
+  watchScoop(r, tracked, w, rampY)
   // Down in the ramp / scoop band only the item already locked is kept: a box
   // there that was never chased across the water (a part of the boat, a splash)
   // is not shown, matched or locked.
@@ -549,7 +574,10 @@ async function runAiPass(r, srcCanvas, frameTime, w, h) {
   const aiMs = Math.round(performance.now() - t0)
   set({ targets, hazards, lock, tracks: trackView(r), aiMs: aiMs > 2 ? aiMs : state.aiMs })
 
-  // 3. Tell the boat what this pass saw.
+  // 3. Tell the boat what this pass saw. Not since 2026-12-01: the captain runs
+  // in this app (laptopCaptain.js reads this engine's state directly) and the boat
+  // hub has nothing to do with these reports, so ~3 requests a second are saved.
+  if (SEND_OBSERVE === false) return
   if (r.observing) return
   const inZone = hazards.some((x) => x.in_zone)
   const body = {
@@ -642,6 +670,47 @@ async function longRangeBoxes(r, srcCanvas, full, conf, cfg) {
   if (!recent.length) return full
   const { mergeBoxes } = await import('./detector')
   return mergeBoxes([full, ...recent], 0.4)
+}
+
+// Auto scoop: a plastic item the camera followed on the water, now down in the
+// scoop band at the bottom of the picture, came INTO the scoop. The hub then has
+// the Pixhawk lift the scoop (scoop.lua; moving the FS-i6 knob always wins).
+// A box that only ever appears in the band (a part of the boat, a splash) never
+// fires it: the item must have been seen on the water above first.
+const SCOOP_SEEN_ABOVE_MS = 4000 // it was on the water above the scoop this recently
+const SCOOP_NEAR_X = 0.15 // a box new in the band this close (fraction of the width) to one seen above is that item
+const SCOOP_REFIRE_MS = 3000
+
+export function watchScoop(r, tracked, w, rampY, now = performance.now(), send = (label) => boatApi.scoopAuto(label)) {
+  const s = r.scoopWatch || (r.scoopWatch = { above: new Map(), fired: new Set(), lastFire: -Infinity })
+  const meta = r.plastic?.meta
+  const ids = meta ? (r.scoopIds || (r.scoopIds = plasticClassIds(meta))) : null
+  const conf = Math.max(0.3, Number(meta?.recommendedConf) || 0)
+  let fired = null
+  for (const b of tracked || []) {
+    // Never for an unsure box (one touching a person, or a bottle held up to the camera).
+    if (b.rl === 'explore' || !(Number(b.score) >= conf)) continue
+    if (ids && !isPlastic(b, ids, meta?.names)) continue
+    const key = String(b.id)
+    const cx = (b.x1 + b.x2) / 2 / Math.max(1, w)
+    if ((b.y1 + b.y2) / 2 < rampY) {
+      s.above.set(key, { t: now, cx })
+      continue
+    }
+    if (s.fired.has(key)) continue
+    const seen = s.above.get(key)
+    const came = (seen && now - seen.t <= SCOOP_SEEN_ABOVE_MS) ||
+      [...s.above.values()].some((a) => now - a.t <= 1500 && Math.abs(a.cx - cx) <= SCOOP_NEAR_X)
+    if (!came) continue
+    s.fired.add(key)
+    if (now - s.lastFire < SCOOP_REFIRE_MS) continue
+    s.lastFire = now
+    fired = b.label || 'plastic'
+    Promise.resolve(send(fired)).catch(() => null)
+  }
+  for (const [k, a] of s.above) if (now - a.t > SCOOP_SEEN_ABOVE_MS) s.above.delete(k)
+  if (s.fired.size > 200) s.fired.clear()
+  return fired
 }
 
 /** True for a box over most of the picture: the model calling the whole scene plastic. */

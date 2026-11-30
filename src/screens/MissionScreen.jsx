@@ -1,4 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import '../components/boatPlan/boatPlan.css'
 import { Pill, TabHeader } from '../components/simple/Simple'
 import { MapContainer, Marker, Polyline, Polygon, Circle, useMap, useMapEvents } from 'react-leaflet'
 import CachedTileLayer from '../components/CachedTileLayer'
@@ -238,8 +239,37 @@ const WaypointRows = memo(function WaypointRows({ wps, onPatch, onReorder, onRem
   )
 })
 
-// ── Main component ────────────────────────────────────────────────────────────
+// ── Drone or boat: one big switch at the top of the Mission tab ─────────────────
+const VEHICLE_KEY = 'varuna.missionVehicle'
+const BoatMissionPlanner = lazy(() => import('../components/boatPlan/BoatMissionPlanner'))
+
 export default function MissionScreen() {
+  const [vehicle, setVehicle] = useState(() => {
+    try { return localStorage.getItem(VEHICLE_KEY) === 'boat' ? 'boat' : 'drone' } catch { return 'drone' }
+  })
+  const pick = (v) => {
+    setVehicle(v)
+    try { localStorage.setItem(VEHICLE_KEY, v) } catch { /* private mode */ }
+  }
+  return (
+    <div className="relative">
+      {vehicle === 'boat'
+        ? <Suspense fallback={<div className="p-6 text-muted">Loading the boat planner…</div>}><BoatMissionPlanner /></Suspense>
+        : <DroneMissionScreen />}
+      <div className="mvt-switch" role="tablist" aria-label="Plan a mission for">
+        <button type="button" role="tab" aria-selected={vehicle === 'drone'} className={vehicle === 'drone' ? 'on' : ''} onClick={() => pick('drone')}>
+          <b>Drone</b><span>survey a river</span>
+        </button>
+        <button type="button" role="tab" aria-selected={vehicle === 'boat'} className={vehicle === 'boat' ? 'on boat' : ''} onClick={() => pick('boat')}>
+          <b>Boat</b><span>anywhere, phone GPS</span>
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// ── Drone mission planner ─────────────────────────────────────────────────────
+function DroneMissionScreen() {
   const { telemetry, simulated } = useSystem()
   const toast  = useToast()
   const saved  = usePolling(api.missionList, 15000)

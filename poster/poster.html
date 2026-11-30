@@ -1,0 +1,150 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VARUNA AI â€” wall poster</title>
+<style>
+  @page { size: 594mm 841mm; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 2480px; height: 3508px; background: #031019; }
+  body {
+    position: relative; overflow: hidden;
+    font-family: 'Bahnschrift', 'Segoe UI', Arial, sans-serif;
+    color: #fff;
+    background:
+      radial-gradient(1400px 900px at 50% 0%, rgba(0, 200, 255, .28), transparent 70%),
+      radial-gradient(1200px 1000px at 0% 55%, rgba(0, 150, 200, .18), transparent 70%),
+      radial-gradient(1200px 1000px at 100% 80%, rgba(0, 220, 170, .16), transparent 70%),
+      linear-gradient(180deg, #04182a 0%, #031421 45%, #021018 100%);
+  }
+  /* faint dots, like a radar screen */
+  body::before {
+    content: ''; position: absolute; inset: 0;
+    background-image: radial-gradient(rgba(120, 220, 255, .10) 2px, transparent 2.5px);
+    background-size: 60px 60px;
+  }
+
+  /* ---------- header ---------- */
+  header { position: absolute; left: 0; right: 0; top: 70px; text-align: center; }
+  .title {
+    font-family: 'Segoe UI Black', 'Segoe UI', Arial, sans-serif; font-weight: 900;
+    font-size: 330px; line-height: 1; letter-spacing: 10px;
+    background: linear-gradient(90deg, #ffb347 0%, #ffffff 38%, #ffffff 62%, #3ddc84 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 0 40px rgba(0, 210, 255, .45));
+  }
+  .title b { color: transparent; background: linear-gradient(180deg, #5ef0ff, #00a8ff); -webkit-background-clip: text; background-clip: text; }
+  .tag {
+    margin-top: 34px; font-size: 92px; font-weight: 700; letter-spacing: 6px;
+    color: #bff4ff; text-shadow: 0 0 30px rgba(0, 200, 255, .5);
+  }
+  .rule { width: 1500px; height: 10px; margin: 46px auto 0; border-radius: 5px;
+    background: linear-gradient(90deg, transparent, #ff9933 18%, #fff 50%, #19b35a 82%, transparent); }
+
+  /* ---------- the flow ---------- */
+  svg.flow { position: absolute; inset: 0; width: 2480px; height: 3508px; z-index: 1; }
+  .card {
+    position: absolute; z-index: 2; height: 720px; border-radius: 56px; overflow: hidden;
+    border: 8px solid rgba(110, 230, 255, .85);
+    box-shadow: 0 0 0 4px rgba(0, 0, 0, .35), 0 0 70px rgba(0, 200, 255, .45), 0 40px 80px rgba(0, 0, 0, .6);
+    background: #000 top center/100% 540px no-repeat;
+  }
+  .wide { width: 1340px; } .narrow { width: 800px; }
+  /* the word sits in its own band under the photo, never over what the photo shows */
+  .word {
+    position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; height: 180px;
+    display: grid; place-items: center;
+    font-size: 150px; font-weight: 700; letter-spacing: 10px; line-height: 1;
+    background: linear-gradient(180deg, #0a3550 0%, #06263b 100%);
+    border-top: 6px solid rgba(110, 230, 255, .85);
+    text-shadow: 0 0 34px rgba(0, 220, 255, .75);
+  }
+  .c6 .word { background: linear-gradient(180deg, #0b4a33 0%, #073323 100%); border-top-color: rgba(80, 240, 150, .95); text-shadow: 0 0 34px rgba(60, 240, 150, .8); }
+  .num {
+    position: absolute; z-index: 4; width: 190px; height: 190px; border-radius: 50%;
+    display: grid; place-items: center;
+    font-family: 'Segoe UI Black', 'Segoe UI', sans-serif; font-weight: 900; font-size: 120px; color: #032033;
+    background: radial-gradient(circle at 35% 30%, #ffffff, #7cf3ff 45%, #00b4f0 100%);
+    border: 10px solid #031421;
+    box-shadow: 0 0 0 6px rgba(110, 230, 255, .9), 0 0 60px rgba(0, 220, 255, .9);
+  }
+  .c6 { border-color: rgba(80, 240, 150, .95); box-shadow: 0 0 0 4px rgba(0,0,0,.35), 0 0 80px rgba(60, 230, 140, .55), 0 40px 80px rgba(0,0,0,.6); }
+  .n6 { background: radial-gradient(circle at 35% 30%, #fff, #8dffbe 45%, #19b35a 100%); box-shadow: 0 0 0 6px rgba(80,240,150,.95), 0 0 60px rgba(60,230,140,.9); }
+
+  footer {
+    position: absolute; left: 0; right: 0; bottom: 56px; text-align: center; z-index: 2;
+    font-size: 76px; font-weight: 700; letter-spacing: 4px; color: #d8f7ff;
+    text-shadow: 0 0 30px rgba(0, 200, 255, .5);
+  }
+
+  /* on a screen: the river flows and the numbers breathe (print stays still) */
+  @media screen {
+    .stream { animation: flow 2.2s linear infinite; }
+    .num { animation: pulse 2.4s ease-in-out infinite; }
+    .card { transition: transform .35s ease; }
+    .card:hover { transform: scale(1.03); }
+  }
+  @keyframes flow { to { stroke-dashoffset: -260; } }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(110,230,255,.9), 0 0 110px rgba(0,220,255,1); } }
+  @media print { html { zoom: 0.9052; } .stream { animation: none; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="title">VARUNA <b>AI</b></div>
+  <div class="tag">DRONE + AI BOAT THAT CLEANS OUR WATER</div>
+  <div class="rule"></div>
+</header>
+
+<!-- The river that runs through every step, with arrows in the gaps -->
+<svg class="flow" viewBox="0 0 2480 3508" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="riv" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#00e5ff"/><stop offset=".55" stop-color="#00b4f0"/><stop offset="1" stop-color="#3ddc84"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="18" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <marker id="head" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="2.6" markerHeight="2.6" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 L2.5,5 Z" fill="#ffffff"/>
+    </marker>
+  </defs>
+  <!-- wide soft river -->
+  <path d="M760 1200 L1990 1200 L1990 1900 Q1990 2080 1810 2080 L490 2080 L490 2780 Q490 2960 670 2960 L1720 2960"
+        fill="none" stroke="url(#riv)" stroke-width="120" stroke-linecap="round" stroke-linejoin="round" opacity=".22"/>
+  <!-- bright moving stream -->
+  <path class="stream" d="M760 1200 L1990 1200 L1990 1900 Q1990 2080 1810 2080 L490 2080 L490 2780 Q490 2960 670 2960 L1720 2960"
+        fill="none" stroke="#bff6ff" stroke-width="16" stroke-dasharray="120 140" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)" opacity=".9"/>
+  <!-- the arrows between the steps -->
+  <g stroke="url(#riv)" stroke-width="44" stroke-linecap="round" fill="none" filter="url(#glow)" marker-end="url(#head)">
+    <line x1="1446" y1="1200" x2="1540" y2="1200"/>   <!-- 1 â†’ 2 -->
+    <line x1="1990" y1="1574" x2="1990" y2="1668"/>   <!-- 2 â†’ 3 -->
+    <line x1="1034" y1="2080" x2="940"  y2="2080"/>   <!-- 3 â†’ 4 -->
+    <line x1="490"  y1="2454" x2="490"  y2="2548"/>   <!-- 4 â†’ 5 -->
+    <line x1="906"  y1="2960" x2="1000" y2="2960"/>   <!-- 5 â†’ 6 -->
+  </g>
+</svg>
+
+<!-- Row 1: left â†’ right -->
+<div class="card wide"   style="left:90px;  top:840px;  background-image:url(img/1_scan.jpg)"><div class="word">SCAN</div></div>
+<div class="num" style="left:40px;  top:790px">1</div>
+<div class="card narrow" style="left:1590px; top:840px;  background-image:url(img/2_detect.jpg)"><div class="word">DETECT</div></div>
+<div class="num" style="left:1540px; top:790px">2</div>
+
+<!-- Row 2: right â†’ left -->
+<div class="card wide"   style="left:1050px; top:1720px; background-image:url(img/3_match.jpg)"><div class="word">MATCH</div></div>
+<div class="num" style="left:2250px; top:1670px">3</div>
+<div class="card narrow" style="left:90px;  top:1720px; background-image:url(img/4_sail.jpg)"><div class="word">SAIL</div></div>
+<div class="num" style="left:750px; top:1670px">4</div>
+
+<!-- Row 3: left â†’ right -->
+<div class="card narrow" style="left:90px;  top:2600px; background-image:url(img/5_collect.jpg)"><div class="word">COLLECT</div></div>
+<div class="num" style="left:40px;  top:2550px">5</div>
+<div class="card wide c6" style="left:1050px; top:2600px; background-image:url(img/6_clean.jpg)"><div class="word">CLEAN WATER</div></div>
+<div class="num n6" style="left:1000px; top:2550px">6</div>
+
+<footer>ADITYA GAUTAM &amp; SAMAR GARG</footer>
+</body>
+</html>
+

@@ -13,6 +13,8 @@ import { getLatestFrame, subscribeVision, setMatchTarget } from '../lib/boatVisi
 import { latestDroneCrop, clearLatestDroneCrop, onLatestDroneCrop } from '../lib/droneTargets'
 import { getDroneCanvas, droneFrameAge } from '../lib/droneView'
 import DroneVideo from '../components/DroneVideo'
+import CaptainThrottleBar from '../components/CaptainThrottleBar'
+import CaptainLearnCard from '../components/CaptainLearnCard'
 import { useOpsStatus, fmt8, fmtM, clock } from '../lib/opsStatus'
 import { MoreOptions, Pill, TabHeader } from '../components/simple/Simple'
 
@@ -784,7 +786,7 @@ function Controls({ ops }) {
       {going
         ? <Big busy={busy} k="pause" color={AMBER} solid icon={ICON_PAUSE} onClick={() => run('pause', boatApi.livePause, 'Boat paused')}>Pause</Big>
         : <Big busy={busy} k="start" color={GREEN} solid icon={ICON_PLAY} onClick={() => run('start', () => boatApi.liveStart({ whenEmpty: 'wait' }), 'Started — the boat will go to each waste the drone finds')}>Start collecting</Big>}
-      <Toggle busy={busy} k="auto" on={!!auto} label="Auto scoop" value={auto ? 'Scoops when it matches' : 'Off'}
+      <Toggle busy={busy} k="auto" on={!!auto} label="Auto scoop" value={auto ? 'Lifts when plastic comes in' : 'Off'}
         onClick={() => run('auto', () => boatApi.opsSettings({ auto_collect: !auto }), auto ? 'Auto scoop OFF' : 'Auto scoop ON')} />
       <Toggle busy={busy} k="motor" on={!!autoMotor} label="Auto motor" value={autoMotor ? (motor.on ? `Running ${motor.power_pct}%` : 'Runs for real plastic') : 'Off'}
         onClick={() => run('motor', () => boatApi.opsSettings({ motor_on_signal: !autoMotor }), autoMotor ? 'Auto motor OFF' : 'Auto motor ON')} />
@@ -1265,6 +1267,8 @@ export default function BoatOpsScreen() {
       <Hero ops={ops} matched={matched} />
       {/* The main job first: the big buttons. */}
       <Controls ops={ops} />
+      {ops.hub && <CaptainThrottleBar />}
+      {ops.hub && <CaptainLearnCard />}
       <CaptainCard ops={ops} />
       {/* The drone's and the boat's live views, the same size side by side. */}
       <div className="grid gap-3 md:grid-cols-2">
