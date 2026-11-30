@@ -1,4 +1,4 @@
-<title>Twin Fin Steering</title>
+<title>Twin Rudder Steering</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
@@ -56,9 +56,9 @@ ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 15px; }
 
 <div class="wrap">
   <header>
-    <div class="eyebrow">Nirmal Dhara Jalyan · stern · twin air-fin steering</div>
-    <h1>One servo, two fins, turning together</h1>
-    <p class="lede">The back of the boat at real size: two 8-inch air props 300 mm apart, a fin behind each, and one servo joined to both fins by two tie rods. Move the slider to steer, and watch the air bend.</p>
+    <div class="eyebrow">Nirmal Dhara Jalyan · stern · twin rudder steering</div>
+    <h1>One servo, two rudders, two wires</h1>
+    <p class="lede">The back of the boat at real size: two 8-inch air props 300 mm apart, a rudder in each prop&#8217;s air, and one servo fixed in the middle. Two wires run from the servo arm, one to each rudder, so both move together. Move the slider to steer.</p>
   </header>
 
   <section class="stage">
@@ -71,20 +71,20 @@ ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 15px; }
       <input type="range" id="steer" min="-30" max="30" step="1" value="0" aria-label="Servo position, left to right">
       <div class="scale"><span>left 30°</span><span>straight</span><span>right 30°</span></div>
       <div class="read">
-        <div><small>Fin angle</small><b id="ang">0°</b></div>
+        <div><small>Rudder angle</small><b id="ang">0°</b></div>
         <div><small>Servo signal</small><b id="pwm">1500</b></div>
       </div>
       <div class="turn" id="turn"></div>
       <div class="key">
-        <span style="--c: var(--fin)">fins</span><span style="--c: var(--link)">horns and tie rods</span>
+        <span style="--c: var(--fin)">rudders</span><span style="--c: var(--link)">the two wires</span>
         <span style="--c: #c9a676">plywood</span><span style="--c: var(--air)">prop air</span>
       </div>
       <h2>How it works</h2>
       <ol>
-        <li>Each prop blows air straight back onto its own fin.</li>
-        <li>The servo arm and both fin horns are 20 mm long, point the same way and sit on one line.</li>
-        <li>Two tie rods join them, so the three arms always stay parallel and both fins turn by the same angle.</li>
-        <li>Back edges of the fins swing right, the air is pushed right, the stern goes left and the boat turns right.</li>
+        <li>Each prop blows air straight back onto its own rudder.</li>
+        <li>The servo sits in the middle. Its arm and each rudder&#8217;s small arm are the same length (20 mm) and point the same way.</li>
+        <li>One wire goes from the servo arm to the left rudder, one to the right rudder, so both rudders turn by the same angle.</li>
+        <li>Back edges of the rudders swing right, the air is pushed right, the stern goes left and the boat turns right.</li>
       </ol>
     </div>
   </section>
@@ -176,7 +176,6 @@ const props = [];
 for (const sx of [-1, 1]) {
   const x = sx * G.S / 2;
   const tower = box(45, 300, 6, WOOD, x, 150, -3);
-  if (sx < 0) label("Tower (plywood)", tower, new THREE.Vector3(-40, 120, 0));
   const motor = cyl(14, 30, METAL, x, G.HUB, 15, "z");
   if (sx > 0) label("Motor (A2212)", motor, new THREE.Vector3(30, 0, 0));
   const hub = new THREE.Group();
@@ -197,21 +196,10 @@ for (const sx of [-1, 1]) {
   props.push({ hub, dir: sx });
 }
 
-// ── fin plate, support strip, braces, bearing blocks
+// ── mount plate: holds the servo in the middle and both rudder hinges
 const plateDepth = G.HINGE_Z + 20;
 const plate = box(G.S + 60, 6, plateDepth, WOOD, 0, G.PLATE_TOP - 3, plateDepth / 2);
-label("Fin plate (6 mm plywood)", plate, new THREE.Vector3(150, -14, 70));
-box(G.S + 60, 20, 20, WOOD, 0, G.PLATE_TOP - 16, 10);
-for (const sx of [-1, 1]) {
-  const br = box(8, 140, 6, WOOD, sx * 105, 0, 0);
-  const a = new THREE.Vector3(sx * 105, G.PLATE_TOP - 8, plateDepth - 12), b = new THREE.Vector3(sx * 105, 40, 3);
-  br.position.copy(a.clone().add(b).multiplyScalar(0.5));
-  br.scale.y = a.distanceTo(b) / 140;
-  br.rotation.x = Math.atan2(a.z - b.z, a.y - b.y);
-  if (sx > 0) label("Brace", br, new THREE.Vector3(10, 0, 0));
-  const blk = box(20, 25, 20, WOOD, sx * G.S / 2, G.PLATE_TOP - 6 - 12.5, G.HINGE_Z);
-  if (sx > 0) label("Bearing block", blk, new THREE.Vector3(30, -6, 0));
-}
+label("Mount plate", plate, new THREE.Vector3(150, -14, 70));
 
 // ── fins: a pivot group on each hinge rod
 const FINMAT = mat(css("--fin") || "#2f6fd6", { transparent: true, opacity: 0.9 });
@@ -222,32 +210,31 @@ for (const sx of [-1, 1]) {
   pivot.position.set(sx * G.S / 2, 0, G.HINGE_Z);
   scene.add(pivot);
   const fin = box(5, G.FIN_H, G.FIN_W, FINMAT, 0, G.FIN_BOTTOM + G.FIN_H / 2, G.FIN_W / 2 - G.FIN_LEAD, pivot);
-  label(sx < 0 ? "Left fin" : "Right fin", fin, new THREE.Vector3(0, G.FIN_H / 2 + 16, 30), "fin");
+  label(sx < 0 ? "Left rudder" : "Right rudder", fin, new THREE.Vector3(0, G.FIN_H / 2 + 16, 30), "fin");
   const rod = cyl(2, G.FIN_BOTTOM + G.FIN_H - 92, METAL, 0, 92 + (G.FIN_BOTTOM + G.FIN_H - 92) / 2, 0, "y", pivot);
-  if (sx < 0) label("Hinge rod (3 mm steel)", rod, new THREE.Vector3(-60, -60, 0));
   const horn = box(G.HORN + 6, 3, 7, LINKMAT, G.HORN / 2, G.PLATE_TOP + 7, 0, pivot);
-  if (sx > 0) label("Fin horn, 20 mm", horn, new THREE.Vector3(26, 12, -6), "link");
   fins.push(pivot);
 }
 
 // ── servo in the middle, shaft on the hinge line
 const servoBody = box(40, 38, 20, DARK, 10, G.PLATE_TOP - 13, G.HINGE_Z);
-label("Servo (MAIN OUT 1)", servoBody, new THREE.Vector3(0, -52, 20));
+label("Servo, fixed in the middle", servoBody, new THREE.Vector3(0, -52, 20));
 cyl(5, 8, METAL, 0, G.PLATE_TOP + 9, G.HINGE_Z);
 const servoArm = new THREE.Group();
 servoArm.position.set(0, 0, G.HINGE_Z);
 scene.add(servoArm);
 box(G.HORN + 6, 3, 7, mat(0xf4f4f4), G.HORN / 2, G.PLATE_TOP + 13, 0, servoArm);
-label("Servo arm, 20 mm", servoArm, new THREE.Vector3(G.HORN / 2, G.PLATE_TOP + 30, -10), "link");
 
 // ── tie rods (rebuilt every frame between the three arm tips)
 const rods = [0, 1].map(() => {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 1, 10), LINKMAT);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 1, 10), LINKMAT);
   scene.add(m);
   return m;
 });
 const balls = [0, 1, 2].map(() => { const b = new THREE.Mesh(new THREE.SphereGeometry(3.5, 14, 10), LINKMAT); scene.add(b); return b; });
-label("Tie rods (spoke wire)", rods[1], new THREE.Vector3(0, 18, 0), "link");
+const wireTags = [0, 1].map(() => { const o = new THREE.Object3D(); scene.add(o); return o; });
+label("Wire to left rudder", wireTags[0], new THREE.Vector3(0, 0, 0), "link");
+label("Wire to right rudder", wireTags[1], new THREE.Vector3(0, 0, 0), "link");
 function placeRod(m, a, b) {
   m.position.copy(a.clone().add(b).multiplyScalar(0.5));
   m.scale.y = a.distanceTo(b);
@@ -296,6 +283,8 @@ function updateLinkage() {
   const L = tip(-G.S / 2), M = tip(0).setY(G.PLATE_TOP + 13), R = tip(G.S / 2);
   const Mlow = M.clone().setY(G.PLATE_TOP + 7);
   placeRod(rods[0], L, Mlow); placeRod(rods[1], Mlow, R);
+  wireTags[0].position.copy(L.clone().add(Mlow).multiplyScalar(0.5)).add(new THREE.Vector3(0, 14, 0));
+  wireTags[1].position.copy(Mlow.clone().add(R).multiplyScalar(0.5)).add(new THREE.Vector3(0, 14, 0));
   [L, M, R].forEach((v, i) => balls[i].position.copy(i === 1 ? Mlow : v));
 }
 
