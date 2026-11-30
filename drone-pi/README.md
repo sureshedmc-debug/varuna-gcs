@@ -11,6 +11,10 @@ System tabs) talks to it over NetBird. It talks to the drone's Pixhawk
    flight commands, telemetry         arm / take-off / RTH / land / STOP              loiter, land, RTL
 ```
 
+**No Pi on the drone?** A phone can carry the video (IP Webcam) and an ESP32 the
+telemetry, with this backend running on the laptop instead: see
+[phone-link/README.md](phone-link/README.md).
+
 ## Easiest way: the VARUNA Drone Pi Tool
 
 Double-click **VARUNA Drone Pi Tool.exe**. Build it with `drone-installer\build.bat`; it lands in `drone-installer\dist\`.
@@ -47,7 +51,7 @@ The same tool can also:
 | USB webcam with MJPEG 720p30 | ffmpeg passes the camera's own JPEG frames through untouched | low CPU, but 3–4× the bandwidth |
 | USB webcam without MJPEG | ffmpeg encodes the raw frames on the Pi | high: may drop below 30 fps |
 
-The camera module's video goes to the app as **H.264** (`/api/camera/h264`), much sharper than MJPEG for the same bandwidth: 720p at 15 fps and 3 Mbit/s by default (`video_bitrate_kbps`, up to 15000). The app decodes it in the browser (WebCodecs); browsers that can't — the app opened over plain `http://` from another computer — get MJPEG from `/video_feed` instead, which the Pi then decodes from the H.264 (more CPU). USB webcams send H.264 too (640×480, from the same hardware encoder); if the encoder can't start (Pi 5, or an ffmpeg without `h264_v4l2m2m`) they fall back to their own MJPEG. `camera_codec` = `mjpeg` in System → Live tuning switches both cameras to MJPEG.
+The camera module's video goes to the app as **H.264** (`/api/camera/h264`), much sharper than MJPEG for the same bandwidth. Its size, rate and bitrate follow **`video_preset`**, the same presets as the VARUNA Cam phone app: `480p` (640×480, 25 fps, 1 Mbit/s), **`nb540`** (960×540, 25 fps, 1.8 Mbit/s — the default, smooth over NetBird/4G; the detector resizes to 640 wide anyway), `720p` (30 fps, 2.8 Mbit/s), `1080p` (30 fps, 5 Mbit/s, 5 GHz Wi-Fi only), or `custom` (`camera_width`/`camera_height`, `stream_fps`, `video_bitrate_kbps`). **`camera_fast_shutter`** = `on` (default) makes the camera module prefer short exposures (rpicam `--exposure sport`) so propeller vibration doesn't smear the picture, like the phone app's fast shutter; USB webcams are kept at their full frame rate in dim light (`v4l2-ctl`, if installed). Both are in System → Live tuning. The app decodes it in the browser (WebCodecs); browsers that can't — the app opened over plain `http://` from another computer — get MJPEG from `/video_feed` instead, which the Pi then decodes from the H.264 (more CPU). USB webcams send H.264 too (640×480, from the same hardware encoder); if the encoder can't start (Pi 5, or an ffmpeg without `h264_v4l2m2m`) they fall back to their own MJPEG. `camera_codec` = `mjpeg` in System → Live tuning switches both cameras to MJPEG.
 
 With `camera_codec` = `h264` the camera module runs at `stream_fps` (15), not 30: H.264 frames depend on each other, so frames can't be dropped for the stream later.
 
@@ -58,6 +62,8 @@ With `camera_codec` = `h264` the camera module runs at `stream_fps` (15), not 30
 **Camera module not found after a reboot?** With `camera_auto_detect=1` the Pi's firmware probes for the camera at boot and sometimes misses it (Pi 3 with the camera v1 especially). The setup tool's Update finds which camera module is connected (starting it on the spot if it wasn't found) and writes `camera_auto_detect=0` + `dtoverlay=<sensor>` (e.g. `ov5647`) to `/boot/firmware/config.txt`, so it loads on every boot. The original file is kept as `config.txt.before-varuna`.
 
 With `camera_source` = `auto` (the default) the drone uses whichever camera is connected: the Pi camera module if there is one (its hardware H.264 is the coolest, lowest-delay stream), else the USB webcam. If the camera in use fails or is unplugged, it switches to the other one by itself. You can also pick the camera in the app: System → Live tuning → `camera_source` (it switches straight away; "Save to disk" keeps it after a restart).
+
+**Phone camera:** `camera_source` = `url` (or `auto` with `camera_url` set) reads a phone's MJPEG stream, e.g. the Android IP Webcam app at `http://<phone NetBird IP>:8080/video`. The phone's JPEGs pass straight through to the app, the AI detection and snapshots; set the resolution and quality in the phone app. See [phone-link/README.md](phone-link/README.md).
 
 If the camera can't do 720p30, the backend falls back by itself: first to encoding on the Pi, then to 640×480. System → Camera in the app shows the real resolution and fps.
 
