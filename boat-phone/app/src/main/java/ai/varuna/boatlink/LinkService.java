@@ -118,6 +118,7 @@ public class LinkService extends Service {
     volatile int fcSys = 1, fcSysStatus = -1;
     volatile float fcSpeed = Float.NaN, fcAlt = Float.NaN, fcBattV = Float.NaN;
     volatile int fcHeading = -1, fcBattPct = -1, fcThrottle = -1;
+    volatile long fcThrottleAtMs;
     volatile double fcLat = Double.NaN, fcLng = Double.NaN;
     private final java.util.ArrayDeque<String> fcWarnings = new java.util.ArrayDeque<>();
     // Laptop link watchdog: no frame from any laptop for WATCHDOG_MS while the Pixhawk
@@ -129,10 +130,22 @@ public class LinkService extends Service {
     private int cmdSeq;
     // ---- AI captain
     volatile CaptainPilot pilot;
-    volatile String captainError = "";
+    volatile String captainError = "", poolError = "";
     static final long CAPTAIN_PERIOD_MS = 50;           // 20 Hz, as trained
     static final float CAPTAIN_MAX_FROM_HOME_M = 60f;   // full control stops (HOLD) beyond this
     static final long CAPTAIN_MODE_WAIT_MS = 3000;      // MANUAL asked for, not reported yet -> give up
+    // ---- pool mode: the scoop servo (brain output SCOOP_OUT, as the laptop's scoop button)
+    static final int SCOOP_OUT = 2;
+    // ---- one-time setting (asked for 2026-11-28): the captain was trained with the outer motor 30 %
+    // harder in a turn; the brain's MANUAL mix (AB_MAN_DIFF) was 0. Sent once, until the brain confirms.
+    static final String MAN_DIFF_NAME = "AB_MAN_DIFF";
+    static final float MAN_DIFF_WANT = 0.3f;
+    volatile boolean manDiffDone;
+    volatile float manDiffSeen = Float.NaN;
+    private long manDiffSentAt;
+    volatile int scoopLowerUs = 2000, scoopHoldUs = 1250, scoopTipUs = 1000;
+    private int scoopSentUs;
+    private long scoopSentAt;
     /** Full control asked for on the phone screen (confirmed). Never set over Wi-Fi; false at every start. */
     volatile boolean captainFull;
     /** Full control is really driving now (all checks good). */
@@ -402,11 +415,25 @@ public class LinkService extends Service {
                     fcLng = lon / 1e7;
                 }
                 fcAlt = p.getInt(16) / 1000f;
+            } else if (id == Mav.PARAM_VALUE_ID) {      // PARAM_VALUE: the brain confirming a setting
+                ByteBuffer p = Mav.payload(f, 25);
+                byte[] nb = new byte[16];
+                for (int i = 0; i < 16; i++) nb[i] = p.get(8 + i);
+                String name = new String(nb, StandardCharsets.US_ASCII).trim().replace("\0", "");
+                if (name.equals(MAN_DIFF_NAME)) {
+                    float v = p.getFloat(0);
+                    manDiffSeen = v;
+                    if (Math.abs(v - MAN_DIFF_WANT) < 0.005f && !manDiffDone) {
+                        manDiffDone = true;
+                        getSharedPreferences("pool", MODE_PRIVATE).edit().putBoolean("man_diff_done", true).apply();
+                    }
+                }
             } else if (id == 74) {                      // VFR_HUD
                 ByteBuffer p = Mav.payload(f, 20);
                 fcSpeed = p.getFloat(4);
                 fcHeading = p.getShort(16);
                 fcThrottle = p.getShort(18) & 0xffff;
+                fcThrottleAtMs = SystemClock.elapsedRealtime();
             } else if (id == 1) {                       // SYS_STATUS
                 ByteBuffer p = Mav.payload(f, 31);
                 int mv = p.getShort(14) & 0xffff;
@@ -728,7 +755,18 @@ public class LinkService extends Service {
     // ------------------------------------------------------------------ AI captain
     private void startCaptain() {
         try (InputStream in = getAssets().open("captain.bin")) {
-            pilot = new CaptainPilot(Captain.load(in));
+            Captain pool = null;
+            try (InputStream pin = getAssets().open("captain_pool.bin")) {
+                pool = Captain.load(pin);
+            } catch (Exception e) {
+                poolError = "this app has no pool captain (captain_pool.bin)";
+            }
+            android.content.SharedPreferences sp = getSharedPreferences("pool", MODE_PRIVATE);
+            manDiffDone = sp.getBoolean("man_diff_done", false);
+            scoopLowerUs = sp.getInt("lower", 2000);
+            scoopHoldUs = sp.getInt("hold", 1250);
+            scoopTipUs = sp.getInt("tip", 1000);
+            pilot = new CaptainPilot(Captain.load(in), pool);
             thread("captain", this::captainLoop);
         } catch (Exception e) {
             captainError = "AI captain not loaded: " + e.getMessage();
@@ -754,6 +792,12 @@ public class LinkService extends Service {
             s.courseDeg = f.hasBearing() ? f.getBearing() : 0f;
         }
         s.battPct = fcBattPct;
+        s.rateOk = c != null && c.rateOk();
+        if (s.rateOk) s.rateDegS = c.rateDegS;
+        s.bump = c != null && c.takeBump();
+        int th = fcThrottle;
+        if (th >= 0 && SystemClock.elapsedRealtime() - fcThrottleAtMs < 700) s.thrActual = Math.min(1f, th / 100f);
+        else if (captainDriving && pilot != null && pilot.pool) s.thrActual = pilot.outThr * CaptainPilot.THR_CAP;   // what it is sending
         return s;
     }
 
@@ -766,6 +810,7 @@ public class LinkService extends Service {
             CaptainPilot.Sensors s = null;
             try {
                 s = sensors();
+                manDiffCheck();
                 p.tick(s, SystemClock.elapsedRealtime());
                 captainControl(p);
                 if (++n % 4 == 0) clog.write(p, s, fcMode, fcThrottle, captainDriving);        // 5 lines a second
@@ -782,12 +827,29 @@ public class LinkService extends Service {
         clog.close();
     }
 
+    /** Until the brain has confirmed it once: AB_MAN_DIFF = 0.3, every 2 s while the VARUNA brain talks. */
+    private void manDiffCheck() {
+        if (manDiffDone || usb == null || !brainR4 || !pixhawkTalking()) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now - manDiffSentAt < 2000) return;
+        manDiffSentAt = now;
+        byte[] pl = Mav.paramSetPayload(fcSys, 1, MAN_DIFF_NAME, MAN_DIFF_WANT);
+        sendToPixhawk(Mav.frame2(cmdSeq++ & 0xff, GPS_SYS, 190, Mav.PARAM_SET_ID, Mav.PARAM_SET_CRC_EXTRA, pl));
+    }
+
+    String manDiffText() {
+        return manDiffDone ? "AB_MAN_DIFF 0.3 set on the brain"
+                : usb == null || !brainR4 ? "AB_MAN_DIFF 0.3: will be set when the VARUNA brain is connected"
+                : "AB_MAN_DIFF 0.3: setting it" + (Float.isNaN(manDiffSeen) ? "" : String.format(Locale.US, " (brain has %.2f)", manDiffSeen));
+    }
+
     /** Why full control may not drive right now ("" = all good). */
     private String captainBlocker(CaptainPilot p) {
         if (usb == null || !pixhawkTalking()) return "the boat brain is not connected";
         if (!brainR4) return "a Pixhawk is connected: full control is for the VARUNA brain only";
         if (!fcArmed) return "the boat is not armed (arm it with the radio or the laptop: the phone never arms)";
         if (!p.ready) return p.why;
+        if (p.pool) return p.poolStarted ? "" : CaptainPilot.POOL_WAIT;
         if (!Float.isNaN(p.distHome) && p.distHome > CAPTAIN_MAX_FROM_HOME_M)
             return String.format(Locale.US, "%.0f m from home (limit %.0f m)", p.distHome, CAPTAIN_MAX_FROM_HOME_M);
         return "";
@@ -806,7 +868,7 @@ public class LinkService extends Service {
                 captainStop(block, true);
                 return;
             }
-            sendCaptainSticks(Mav.stickUs(p.outSteer), Mav.stickUs(p.outThr));
+            driveStep(p);
             return;
         }
         // not driving yet: wait until everything is right, then take MANUAL from HOLD
@@ -818,7 +880,8 @@ public class LinkService extends Service {
             captainDriving = true;
             captainManualAskedAt = 0;
             captainNote = "full control: the captain is driving (SwD up = the radio takes over)";
-            sendCaptainSticks(Mav.stickUs(p.outSteer), Mav.stickUs(p.outThr));
+            scoopSentAt = 0;
+            driveStep(p);
         } else if ("HOLD".equals(fcMode)) {
             long now = SystemClock.elapsedRealtime();
             if (captainManualAskedAt == 0) {
@@ -831,6 +894,73 @@ public class LinkService extends Service {
         } else {
             captainNote = "full control waiting: put the boat in HOLD first (it is in " + fcMode + ")";
         }
+    }
+
+    /** One step of driving: sticks (pool: throttle capped as trained) and, in the pool, the scoop. */
+    private void driveStep(CaptainPilot p) {
+        float thr = p.pool ? p.outThr * CaptainPilot.THR_CAP : p.outThr;
+        sendCaptainSticks(Mav.stickUs(p.outSteer), Mav.stickUs(thr));
+        if (p.pool) {
+            int us = scoopUs(p.scoopNow());
+            long now = SystemClock.elapsedRealtime();
+            if (Math.abs(us - scoopSentUs) >= 8 || now - scoopSentAt > 1000) {        // on a change, and once a second
+                sendScoop(us);
+                scoopSentUs = us;
+                scoopSentAt = now;
+            }
+        }
+    }
+
+    /** Scoop position (-1 tipped, 0 raised, 1 lowered) to servo microseconds. */
+    int scoopUs(float r) {
+        r = Math.max(-1f, Math.min(1f, r));
+        return Math.round(r >= 0 ? scoopHoldUs + r * (scoopLowerUs - scoopHoldUs) : scoopHoldUs - r * (scoopTipUs - scoopHoldUs));
+    }
+
+    private void sendScoop(int us) {
+        byte[] pl = Mav.commandLongPayload(Mav.MAV_CMD_DO_SET_SERVO, fcSys, 1, SCOOP_OUT, us);
+        sendToPixhawk(Mav.frame2(cmdSeq++ & 0xff, GPS_SYS, 190, Mav.COMMAND_LONG_ID, Mav.COMMAND_LONG_CRC_EXTRA, pl));
+    }
+
+    /** Pool mode on/off (phone screen only). Never while the captain has the boat. */
+    synchronized String setPoolMode(boolean on) {
+        CaptainPilot p = pilot;
+        if (p == null) return captainError;
+        if (on && p.poolCaptain == null) return poolError;
+        if (captainFull || captainDriving) captainStop("pool mode switched " + (on ? "on" : "off"), true);
+        p.setPool(on);
+        return "";
+    }
+
+    /** The boat is on its start mark (phone screen only, not while driving). */
+    String poolStartSpot() {
+        CaptainPilot p = pilot;
+        if (p == null || !p.pool) return "pool mode is off";
+        if (captainDriving) return "not while the captain is driving: press STOP CAPTAIN first";
+        p.poolStartSpot();
+        return "";
+    }
+
+    /** Scoop servo positions (from the phone or GET /captain/pool?lower=..&hold=..&tip=..). */
+    void setScoopUs(int lower, int hold, int tip) {
+        scoopLowerUs = clampUs(lower, scoopLowerUs);
+        scoopHoldUs = clampUs(hold, scoopHoldUs);
+        scoopTipUs = clampUs(tip, scoopTipUs);
+        getSharedPreferences("pool", MODE_PRIVATE).edit().putInt("lower", scoopLowerUs)
+                .putInt("hold", scoopHoldUs).putInt("tip", scoopTipUs).apply();
+    }
+
+    private static int clampUs(int v, int keep) {
+        return v <= 0 ? keep : Math.max(800, Math.min(2200, v));
+    }
+
+    private String poolJson() {
+        CaptainPilot p = pilot;
+        return String.format(Locale.US, "{\"pool\":%b,\"pool_started\":%b,\"have_pool_captain\":%b,\"scoop_us\":{\"lower\":%d,\"hold\":%d,\"tip\":%d},"
+                        + "\"scoop_out\":%d,\"bump_sensor\":%b,\"text\":\"%s\"}",
+                p != null && p.pool, p != null && p.poolStarted, p != null && p.poolCaptain != null,
+                scoopLowerUs, scoopHoldUs, scoopTipUs, SCOOP_OUT, compass != null && compass.bumpSensor(),
+                esc(p == null ? captainError : p.poolText()));
     }
 
     private void sendCaptainSticks(int steerUs, int thrUs) {
@@ -984,6 +1114,14 @@ public class LinkService extends Service {
                 // Over Wi-Fi the captain can only be STOPPED (back to watch only + HOLD), never given the boat.
                 if (captainFull || captainDriving) captainStop("stopped from the laptop", true);
                 reply(os, "200 OK", "application/json", captainJson().getBytes(StandardCharsets.UTF_8));
+            } else if (path.startsWith("/captain/pool")) {
+                // Over Wi-Fi: scoop positions and "park" only. Pool on/off and the start spot are on the phone.
+                java.util.Map<String, String> q = query(path);
+                if (q.containsKey("lower") || q.containsKey("hold") || q.containsKey("tip"))
+                    setScoopUs(intOr(q.get("lower")), intOr(q.get("hold")), intOr(q.get("tip")));
+                CaptainPilot pp = pilot;
+                if (pp != null && q.containsKey("park")) pp.poolPark("1".equals(q.get("park")));
+                reply(os, "200 OK", "application/json", poolJson().getBytes(StandardCharsets.UTF_8));
             } else if (path.startsWith("/captain.json")) {
                 reply(os, "200 OK", "application/json", captainJson().getBytes(StandardCharsets.UTF_8));
             } else if (path.startsWith("/video")) {
@@ -1130,6 +1268,7 @@ public class LinkService extends Service {
         CaptainPilot cp = pilot;
         b.append("\n\n== AI CAPTAIN: ").append(captainModeText()).append(" ==\n");
         b.append(cp == null ? captainError : cp.modelText() + "\n  " + cp.text());
+        b.append("\n  ").append(manDiffText());
         if (!captainNote.isEmpty()) b.append("\n  ").append(captainNote);
         if (cp != null && !captainError.isEmpty()) b.append("\n  ").append(captainError);
         b.append("\n\nCAMERA: ").append(camera == null ? "not allowed (give camera permission)" :
@@ -1211,5 +1350,21 @@ public class LinkService extends Service {
             if (c != null) c.close();
         } catch (Exception ignored) {
         }
+    }
+
+    static java.util.Map<String, String> query(String path) {
+        java.util.Map<String, String> m = new java.util.HashMap<>();
+        int q = path.indexOf('?');
+        if (q < 0) return m;
+        for (String kv : path.substring(q + 1).split("&")) {
+            int e = kv.indexOf('=');
+            if (e > 0) m.put(kv.substring(0, e), kv.substring(e + 1));
+            else if (!kv.isEmpty()) m.put(kv, "1");
+        }
+        return m;
+    }
+
+    static int intOr(String v) {
+        try { return v == null ? 0 : Integer.parseInt(v.trim()); } catch (NumberFormatException e) { return 0; }
     }
 }

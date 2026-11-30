@@ -1878,6 +1878,8 @@ live_collect.LiveCollect.stop = _lc_stop_motor
 # full control (that is on the phone screen only) - the one command it can
 # send is STOP (POST /api/ops/captain {"action": "stop"}).
 CAPTAIN_FEED_S = 1.0
+CAPTAIN_POOL_FEED_S = 0.2       # the phone is in POOL mode: camera sightings 5 times a second
+CAPTAIN_POOL_CAM_MAX_M = 3.6    # nothing in a 10 x 6 ft pool is further than this (reflections, people)
 CAPTAIN_SIM_BIN = 30            # the captain was trained with a 30-item bin
 CAPTAIN_CAM_MAX_M = 25.0
 CAPTAIN_TARGET_MAX_AGE_S = 2 * 3600   # older drone finds are not sent
@@ -1902,9 +1904,14 @@ class CaptainFeed:
         self._started = True
         threading.Thread(target=self._run, name="captain-feed", daemon=True).start()
 
+    def pool(self):
+        """The phone's captain is in pool mode (from its last /captain.json)."""
+        pc = self.phone_captain
+        return bool(pc and pc.get("pool")) and time.time() - self.phone_captain_t < 5
+
     def _run(self):
         while True:
-            time.sleep(CAPTAIN_FEED_S)
+            time.sleep(CAPTAIN_POOL_FEED_S if self.pool() else CAPTAIN_FEED_S)
             if not (self.enabled and OPS.phone_url):
                 continue
             try:
@@ -1915,7 +1922,8 @@ class CaptainFeed:
                 with self.lock:
                     self.sent += 1
                     self.last_ok_t, self.last_err, self.last_world = time.time(), None, world
-                self._read_phone()
+                if time.time() - self.phone_captain_t > 0.9:     # its status once a second is plenty
+                    self._read_phone()
             except Exception as exc:                                 # noqa: BLE001 - phone away = try again
                 with self.lock:
                     self.last_err = str(exc)[:200]
@@ -1947,14 +1955,15 @@ class CaptainFeed:
                 self._home = [lat, lng]
             home = self._home
         plastic = []
-        for t in list(M.live.targets.values()):
+        pool = self.pool()
+        for t in ([] if pool else list(M.live.targets.values())):     # indoors: GPS finds mean nothing
             if t.get("status") in live_collect.ACTIVE and t.get("lat") is not None:
                 seen = t.get("detected_at") or t.get("added_at") or now
                 age = max(0.0, now - seen)
                 if age <= CAPTAIN_TARGET_MAX_AGE_S:          # days-old finds have drifted away
                     plastic.append({"lat": t["lat"], "lng": t["lng"], "age_s": round(age, 1)})
         plastic.sort(key=lambda p: p["age_s"])
-        plastic.extend(self._camera_items(M, now))
+        plastic.extend(self._camera_items(M, now, CAPTAIN_POOL_CAM_MAX_M if pool else CAPTAIN_CAM_MAX_M))
         bin_info = M.vision.catch_summary().get("bin", {})
         cap = bin_info.get("capacity") or M.cfg.get("bin_capacity_items") or 75
         count = int(bin_info.get("count") or 0)
@@ -1966,7 +1975,7 @@ class CaptainFeed:
         return w
 
     @staticmethod
-    def _camera_items(M, now):
+    def _camera_items(M, now, max_m=CAPTAIN_CAM_MAX_M):
         """Plastic the boat's camera sees right now, metres ahead / to the right of the boat."""
         vm = M.vision
         with vm._obs_lock:
@@ -1987,9 +1996,9 @@ class CaptainFeed:
             except (KeyError, TypeError, ValueError):
                 continue
             g = cam.pixel_to_ground(x, min(y, ramp_y))
-            if g is None or not 0 < g[0] <= CAPTAIN_CAM_MAX_M:
+            if g is None or not 0 < g[0] <= max_m:
                 continue
-            out.append({"fwd_m": round(g[0], 2), "right_m": round(g[1], 2), "age_s": 0})
+            out.append({"fwd_m": round(g[0], 2), "right_m": round(g[1], 2), "age_s": round(max(0.0, now - at), 2)})
         return out[:8]
 
     # ------------------------------------------------------------ for the app

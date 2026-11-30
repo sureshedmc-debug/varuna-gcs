@@ -67,6 +67,8 @@ final class Compass implements SensorEventListener {
         sm.registerListener(this, sensor, 10000, h);                    // 100 Hz
         gyro = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
         if (gyro != null) sm.registerListener(this, gyro, 10000, h);    // 100 Hz
+        accel = sm.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION);
+        if (accel != null) sm.registerListener(this, accel, 10000, h);  // 100 Hz: wall bumps (pool mode)
     }
 
     void stop() {
@@ -102,8 +104,35 @@ final class Compass implements SensorEventListener {
         haveDeclination = true;
     }
 
+    // ---- bumps: a sharp jolt in the water's plane (the boat hit a wall)
+    static final float BUMP_MS2 = 5f;            // m/s^2 sideways/forward: far above motor buzz, a wall knock is ~6-15
+    private Sensor accel;
+    private volatile long bumpAtMs;
+    private long bumpTakenMs;
+
+    /** A wall bump since the last call (each bump is reported once). */
+    boolean takeBump() {
+        long b = bumpAtMs;
+        if (b == 0 || b == bumpTakenMs) return false;
+        bumpTakenMs = b;
+        return true;
+    }
+
+    boolean bumpSensor() {
+        return accel != null;
+    }
+
     @Override
     public void onSensorChanged(SensorEvent e) {
+        if (e.sensor.getType() == Sensor.TYPE_LINEAR_ACCELERATION) {
+            if (!haveR) return;
+            // phone-frame acceleration -> world East/North (rows 0 and 1 of r); vertical (waves, lifting) ignored
+            double ae = r[0] * e.values[0] + r[1] * e.values[1] + r[2] * e.values[2];
+            double an = r[3] * e.values[0] + r[4] * e.values[1] + r[5] * e.values[2];
+            long now = SystemClock.elapsedRealtime();
+            if (Math.hypot(ae, an) > BUMP_MS2 && now - bumpAtMs > 500) bumpAtMs = now;   // one bump per half second
+            return;
+        }
         if (e.sensor.getType() == Sensor.TYPE_GYROSCOPE) {
             if (!haveR) return;
             // Phone-frame rad/s -> the world's vertical axis (third row of r = Up).

@@ -46,7 +46,9 @@ button.on { background:var(--accent); color:#0b111a; border-color:var(--accent);
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script>
-const SPACING = 60, COLS = 4;
+let SPACING = 60;
+const COLS = 4;
+const Q = new URLSearchParams(location.search);
 const view = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({antialias: true});
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -86,6 +88,7 @@ const M = {
   seen: new THREE.MeshBasicMaterial({color: 0x4fc3f7, transparent: true, opacity: 0.6}),
   trail: new THREE.LineBasicMaterial({color: 0xffffff, transparent: true, opacity: 0.6}),
   label: new THREE.MeshBasicMaterial({color: 0x76b900}),
+  wall: new THREE.MeshLambertMaterial({color: 0x4a90c8}),
 };
 
 // ---------- the boat (real size: 0.60 x 0.40 m hull, 0.127 m tall, posts 0.30 m)
@@ -155,8 +158,9 @@ function buildEnv(i, b) {
   const pts = b.poly.map(([n, e]) => W(n, e, ox, oz)); pts.push(pts[0]);
   for (let k = 0; k < pts.length - 1; k++) {               // muddy bank along the shore
     const a = pts[k], c = pts[k + 1], len = a.distanceTo(c);
-    const bank = new THREE.Mesh(new THREE.BoxGeometry(len + 0.6, 0.5, 0.8), M.bank);
-    bank.position.copy(a).add(c).multiplyScalar(0.5); bank.position.y = 0.05;
+    const small = SPACING < 60;                             // the pool: thin walls
+    const bank = new THREE.Mesh(small ? new THREE.BoxGeometry(len + 0.12, 0.35, 0.12) : new THREE.BoxGeometry(len + 0.6, 0.5, 0.8), small ? M.wall : M.bank);
+    bank.position.copy(a).add(c).multiplyScalar(0.5); bank.position.y = small ? 0.1 : 0.05;
     bank.rotation.y = -Math.atan2(c.z - a.z, c.x - a.x); g.add(bank);
   }
   for (const [n, e, r] of b.weeds) {
@@ -169,8 +173,9 @@ function buildEnv(i, b) {
     }
   }
   const hp = W(...b.home, ox, oz);
-  const dock = new THREE.Mesh(new THREE.TorusGeometry(2, 0.06, 6, 40), M.home); dock.rotation.x = Math.PI / 2; dock.position.set(hp.x, 0.05, hp.z); g.add(dock);
-  const flag = box(0.05, 1.6, 0.05, M.home); flag.position.set(hp.x, 0.8, hp.z); g.add(flag);
+  const dock = new THREE.Mesh(new THREE.TorusGeometry(SPACING < 60 ? 0.3 : 2, SPACING < 60 ? 0.02 : 0.06, 6, 40), M.home); dock.rotation.x = Math.PI / 2; dock.position.set(hp.x, 0.05, hp.z); g.add(dock);
+  const fh = SPACING < 60 ? 0.5 : 1.6;
+  const flag = box(0.03, fh, 0.03, M.home); flag.position.set(hp.x, fh / 2, hp.z); g.add(flag);
   scene.add(g);
   const boat = makeBoat(); scene.add(boat);
   return {key: JSON.stringify(b.poly[0]) + b.poly.length, g, boat, ox, oz, bottles: [], seen: [], trail: null};
@@ -192,9 +197,17 @@ let live = null, t0 = 0, start = [], follow = -1, pendingFollow = -1;   // pendi
 const $ = id => document.getElementById(id);
 async function poll() {
   try {
-    const j = await (await fetch('runs/' + (new URLSearchParams(location.search).get('src') || 'live') + '.json?' + Date.now())).json();
+    const j = await (await fetch((Q.get('dir') || 'runs') + '/' + (Q.get('src') || 'live') + '.json?' + Date.now())).json();
     $('msg').style.display = 'none';
     if (!live || j.it !== live.it) {
+      if (!live) {                                   // small pools (the presentation pool): pack them close together
+        const ext = Math.max(...j.boats[0].poly.flat().map(Math.abs));
+        if (ext < 6) {
+          SPACING = Math.max(6, ext * 3); const k = SPACING / 60;
+          camera.position.set(20 * k, 75 * k, 25 * k); controls.target.set(SPACING * 1.5, 0, -SPACING * 1.5);
+          scene.fog.near = 30; scene.fog.far = 160;
+        }
+      }
       live = j; t0 = performance.now();
       start = j.boats.map(b => { let s = 0; b.frames.forEach((f, k) => { if (f[6] && k < b.frames.length - 1) s = k + 1; }); return s; });
       j.boats.forEach((b, i) => {
@@ -234,7 +247,7 @@ function buildButtons() {
 }
 function setFollow(i) {
   follow = i;
-  if (i < 0) { camera.position.set(20, 75, 25); controls.target.set(SPACING * 1.5, 0, -SPACING * 1.5); }
+  if (i < 0) { const k = SPACING / 60; camera.position.set(20 * k, 75 * k, 25 * k); controls.target.set(SPACING * 1.5, 0, -SPACING * 1.5); }
   else if (envs[i]) { const p = envs[i].boat.position; controls.target.copy(p); camera.position.set(p.x - 2.2, 1.6, p.z + 2.6); }
   buildButtons();
 }
@@ -276,7 +289,9 @@ function animate(now) {
       ud.rampFrame.color.setHex(ramp > 0.5 ? 0x5ec2a0 : ramp < -0.5 ? 0xf39c4a : 0xcfd8e3);
       if (pendingFollow === i) { pendingFollow = -1; setFollow(i); }
       const near = camera.position.distanceTo(boat.position);
-      ud.tag.visible = near > 12; ud.tag.scale.setScalar(Math.min(4, Math.max(1, near / 40)));
+      const tk = SPACING < 60 ? 0.35 : 1;
+      ud.tag.visible = near > 12 * tk; ud.tag.scale.setScalar(tk * Math.min(4, Math.max(1, near / 40)));
+      ud.tag.position.y = SPACING < 60 ? 0.9 : 2.2;
       if (i === follow) {
         if (prevFollowPos) { const d = boat.position.clone().sub(prevFollowPos); d.y = 0; camera.position.add(d); controls.target.add(d); }
         prevFollowPos = boat.position.clone();

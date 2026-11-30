@@ -22,7 +22,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-from boat_sim import OBS_DIM, PRIV_DIM, VecBoat, load_fitted
+from boat_sim import OBS_DIM, PRIV_DIM, load_fitted, make_env
 from vec_workers import ParallelBoats, RunningNorm  # noqa: F401
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -74,7 +74,7 @@ class Captain(nn.Module):
 
 
 def evaluate(model, norm, n=512, seed=12345, difficulty=1.0, nominal=None):
-    env = VecBoat(n, seed=seed, difficulty=difficulty, nominal=nominal)
+    env = make_env(n, seed=seed, difficulty=difficulty, nominal=nominal)
     done = np.zeros(n, bool)
     s = {k: np.zeros(n) for k in env.stats}
     t_end = np.zeros(n)
@@ -114,7 +114,13 @@ def main():
     ap.add_argument("--patience-hours", type=float, default=0.0,
                     help="train until the best test score has not improved for this long (0 = off). "
                          "The learning rate halves after each third of it without a new best.")
+    ap.add_argument("--pool", action="store_true", help="the 10 x 6 ft presentation pool (pool_sim.py), saved in runs_pool/")
+    ap.add_argument("--init", default="", help="start from this captain's weights when the run folder has no latest.pt")
     args = ap.parse_args()
+    global RUNS
+    if args.pool:
+        os.environ["VARUNA_POOL"] = "1"     # workers read it when they start
+        RUNS = os.path.join(HERE, "runs_pool")
     if args.polish:
         os.environ["VARUNA_POLISH"] = "1"   # workers read it when they start
     torch.set_num_threads(args.threads)
@@ -138,6 +144,12 @@ def main():
         if args.polish and not st.get("polish"):
             best = -1e9                       # new score (counts weaving): start the best-model race again
         print(f"resumed at iteration {it}, {steps/1e6:.1f} M steps, difficulty {difficulty:.2f}")
+    elif args.init:
+        st = torch.load(args.init, weights_only=False)
+        model.load_state_dict(st["model"])
+        norm = st["norm"]
+        difficulty = 0.3
+        print(f"starting from {args.init} (iteration {st.get('it')}): fine-tuning it for this world")
     for g in opt.param_groups:
         g["lr"] = args.lr
     if args.patience_hours:
@@ -248,9 +260,11 @@ def main():
             m = {k: float(np.mean(v)) for k, v in fin.items()}
             if len(fin["ep_ret"]) >= 400:
                 old = difficulty
-                if m["collide"] < 0.12 and m["binned"] >= 2.0 and difficulty < 1.0:
+                # the pool: 1-5 bottles (2-3 a run) and walls everywhere, so its own bars
+                up_c, up_b, down_c = (0.4, 1.8, 1.2) if args.pool else (0.12, 2.0, 0.35)
+                if m["collide"] < up_c and m["binned"] >= up_b and difficulty < 1.0:
                     difficulty = min(1.0, difficulty + 0.05)
-                elif m["collide"] > 0.35 and difficulty > 0.15:
+                elif m["collide"] > down_c and difficulty > 0.15:
                     difficulty = max(0.15, difficulty - 0.05)
                 if difficulty != old:
                     env.set_difficulty(difficulty)
@@ -260,7 +274,7 @@ def main():
             if it % args.eval_every == 0:
                 model.eval()
                 ev = evaluate(model, norm, n=256, nominal=nominal)
-                if ev["score"] > best and difficulty >= 0.6:
+                if ev["score"] > best and (args.pool or difficulty >= 0.6):   # (the test is always at full difficulty)
                     best = ev["score"]
                     last_best = time.time()
                     print(f"new best captain: score {best:.2f} at iteration {it + 0}", flush=True)

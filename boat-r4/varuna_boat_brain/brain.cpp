@@ -174,7 +174,7 @@ void define_params() {
   I.rate_ff = addp("AB_RATE_FF", 0.004f);       // steering per deg/s asked for (the turn it needs)
   I.rate_imax = addp("AB_RATE_IMAX", 0.4f);
   I.diff_mix = addp("AB_DIFF_MIX", 0.4f);       // motor speed difference at full steering (0..1), self-driving
-  I.man_diff = addp("AB_MAN_DIFF", 0);          // the same in MANUAL: 0 = both motors always the same speed
+  I.man_diff = addp("AB_MAN_DIFF", 0.3f);       // the same in MANUAL (0 = both motors always the same speed); 0.3 as the AI captain was trained
   I.turn_thr = addp("AB_TURN_THR", 35);         // % thrust while turning hard (forward-only ESCs)
   I.min_thr = addp("AB_MIN_THR", 18);           // % thrust that still gives the fins some air
   I.pivot_deg = addp("AB_PIVOT_DEG", 70);       // heading error above this: turn on the spot first

@@ -41,8 +41,8 @@ def _world(env):
 
 
 def _worker(wid, n, seed, difficulty, nominal, conn):
-    from boat_sim import VecBoat
-    env = VecBoat(n, seed=seed, difficulty=difficulty, nominal=nominal)
+    from boat_sim import make_env
+    env = make_env(n, seed=seed, difficulty=difficulty, nominal=nominal)
     while True:
         cmd, data = conn.recv()
         if cmd == "start":

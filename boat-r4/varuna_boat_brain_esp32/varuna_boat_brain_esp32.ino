@@ -43,7 +43,10 @@
 // ----------------------------------------------------------------- pins
 const uint8_t NOPIN = 0xFF;
 const uint8_t OUT_PINS[8] = {25, 26, 32, 33, 27, 13, NOPIN, NOPIN};  // outputs 1-8
-const uint8_t RELAY_PINS[4] = {18, 19, NOPIN, NOPIN};  // on = HIGH; a "low level trigger" board: AB_RELAY_LOW 1
+const uint8_t RELAY_PINS[4] = {18, 19, NOPIN, NOPIN};
+// This boat's relay boards switch ON with a LOW signal (inverse): ON = pin LOW, OFF = pin HIGH.
+// Set false for boards that switch on HIGH. (Leave AB_RELAY_LOW at 0, or the two cancel out.)
+const bool RELAY_INVERT = true;
 const uint8_t PPM_PIN = 23;
 const uint8_t IBUS_RX_PIN = 16;
 const uint8_t BATT_PIN = 35;
@@ -101,6 +104,7 @@ void hal_outputs(const uint16_t us[8]) {
 // The pins stay inputs until then, so a relay never clicks on at power-up.
 void hal_relay(uint8_t index, bool high) {
   if (index > 3 || RELAY_PINS[index] == NOPIN) return;
+  if (RELAY_INVERT) high = !high;      // inverse relay boards: "on" pulls the pin LOW
   digitalWrite(RELAY_PINS[index], high ? HIGH : LOW);
   if (!relay_ready[index]) {
     pinMode(RELAY_PINS[index], OUTPUT);

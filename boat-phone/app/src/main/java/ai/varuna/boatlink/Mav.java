@@ -96,6 +96,20 @@ final class Mav {
     static final int COMMAND_LONG_ID = 76;
     static final int COMMAND_LONG_CRC_EXTRA = 152;
     static final int MAV_CMD_DO_SET_MODE = 176;
+    static final int MAV_CMD_DO_SET_SERVO = 183;
+    static final int PARAM_SET_ID = 23, PARAM_SET_CRC_EXTRA = 168, PARAM_VALUE_ID = 22;
+
+    /** PARAM_SET payload in wire order: value, target system / component, 16-char name, type (9 = float). */
+    static byte[] paramSetPayload(int targetSys, int targetComp, String name, float value) {
+        ByteBuffer b = ByteBuffer.allocate(23).order(ByteOrder.LITTLE_ENDIAN);
+        b.putFloat(value);
+        b.put((byte) targetSys);
+        b.put((byte) targetComp);
+        byte[] n = name.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        for (int i = 0; i < 16; i++) b.put(i < n.length ? n[i] : 0);
+        b.put((byte) 9);
+        return b.array();
+    }
     static final int ROVER_HOLD = 4;
     static final int ROVER_MANUAL = 0;
 

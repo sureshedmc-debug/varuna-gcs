@@ -33,5 +33,6 @@ scratch/
 # Python caches, RL training checkpoints and throwaway files
 __pycache__/
 boat-r4/ai/runs/
+boat-r4/ai/runs_pool/
 *.tmp
 .preview/

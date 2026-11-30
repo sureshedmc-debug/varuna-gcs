@@ -15,8 +15,8 @@ android {
         applicationId 'ai.varuna.boatlink'
         minSdk 24
         targetSdk 34
-        versionCode 7
-        versionName '2.4.1'
+        versionCode 8
+        versionName '2.5.0'
     }
 
     buildTypes {
@@ -32,9 +32,12 @@ android {
 }
 
 // The newest exported captain (boat-r4/ai/export.py -> out/captain.bin) goes into the app at every build.
+// The pool captain (export.py runs_pool/best.pt --name captain_pool) goes in too when there is one.
 def captainBin = file("../../boat-r4/ai/out/captain.bin")
+def poolBin = file("../../boat-r4/ai/out/captain_pool.bin")
 tasks.register('copyCaptain', Copy) {
     from(captainBin)
+    if (poolBin.exists()) from(poolBin)
     into("src/main/assets")
     onlyIf { captainBin.exists() }
 }

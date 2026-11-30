@@ -115,6 +115,11 @@ class VecBoat:
         self.ctrl_dt, self.sub = 0.05, 5
         self.dt = self.ctrl_dt / self.sub
         self.max_steps = int(ep_seconds / self.ctrl_dt)
+        # thresholds the pool version (pool_sim.py) changes; these defaults are the pond's
+        self.home_r = getattr(self, "home_r", 2.0)        # m: "at home" when the run may end
+        self.home_u = getattr(self, "home_u", 0.5)        # m/s: slow enough to count as stopped there
+        self.wp_r = getattr(self, "wp_r", 3.0)            # m: a search point counts as reached
+        self.shore_soft = getattr(self, "shore_soft", 1.5)  # m: closer than this to the bank costs a little
         self.diff_max = float(difficulty)
         self.LAT_BUF = 24
         z = lambda *s: np.zeros((n,) + s, F)  # noqa: E731
@@ -334,6 +339,11 @@ class VecBoat:
         rng = self.rng
         k = len(idx)
         sc = 0.35 + 0.65 * self.diff[idx]
+        self._estimate(idx, sc, k, rng)
+        self._camera(idx, sc, k, rng, first)
+
+    def _estimate(self, idx, sc, k, rng):
+        """What the phone thinks its position, heading, speed and turn rate are (GPS + compass + gyro)."""
         # GPS: slow drift + noise, a little late
         self.gps_bias[idx] += (-self.gps_bias[idx] * self.ctrl_dt / 25.0
                                + 1.2 * sc[:, None] * math.sqrt(2 * self.ctrl_dt / 25.0) * rng.standard_normal((k, 2)))
@@ -356,13 +366,19 @@ class VecBoat:
         self.est_uv[idx, 0] = vnm * ce + vem * se
         self.est_uv[idx, 1] = -vnm * se + vem * ce
         self.est_r[idx] = self.r[idx] + self.gyro_bias[idx] + np.radians(0.5) * sc * rng.standard_normal(k)
+
+    def _cam_tick(self, idx):
+        """Which boats get a new camera frame this step (all of them: 20 Hz)."""
+        return np.ones((len(idx), 1), bool)
+
+    def _camera(self, idx, sc, k, rng, first):
         # camera: bottles in view get (re)placed on the map, misses and false sightings
         bx, by = self._body(self.b_pos[idx], self.pos[idx], self.psi[idx])
         rng_ = np.hypot(bx, by)
         brg = np.arctan2(by, bx)
         inview = (np.abs(brg) < CAM_FOV) & (rng_ < CAM_RANGE) & (rng_ > 0.4) & self.b_alive[idx]
         pdet = np.clip(1.05 - (rng_ - 2.5) / 6.0, 0, 0.95) if not first else np.zeros_like(rng_)
-        det = inview & (rng.uniform(0, 1, rng_.shape) < pdet)
+        det = inview & (rng.uniform(0, 1, rng_.shape) < pdet) & self._cam_tick(idx)
         mr = rng_ * (1 + 0.08 * sc[:, None] * rng.standard_normal(rng_.shape))
         mb = brg + 0.04 * sc[:, None] * rng.standard_normal(rng_.shape)
         a = self.est_psi[idx, None] + mb
@@ -396,6 +412,14 @@ class VecBoat:
             self.m_valid[ii, sl] = True
             self.m_miss[ii, sl] = 0
             self.m_seen[ii, sl] = self.t[ii]
+
+    def _shore(self, old_pos):
+        """Run-ending bank hits (the pond: any touch ends the run). Returns hit, nearest bank, extra penalty."""
+        inside = self._inside(self.pos)
+        near = self._rays(self.pos, self.psi).min(1)
+        hit = ~inside | (near < 0.32)
+        self.stats["collide"] += hit
+        return hit, near, np.zeros(self.n, F)
 
     # ------------------------------------------------------------------ the goal (for reward shaping only)
     def _goal(self, idx):
@@ -501,22 +525,20 @@ class VecBoat:
             self.weed_load = np.where(tip, 0, self.weed_load)
         self.prev_ramp_pos = self.ramp.copy()
         # ---- shore
-        inside = self._inside(self.pos)
-        rays = self._rays(self.pos, self.psi)
-        near = rays.min(1)
-        hit = ~inside | (near < 0.32)
-        rew -= 0.6 * np.clip(1.5 - near, 0, 1.5) * self.ctrl_dt
+        hit, near, pen = self._shore(old_pos)
+        rew -= pen
+        rew -= 0.6 * np.clip(self.shore_soft - near, 0, self.shore_soft) * self.ctrl_dt
         # ---- mission state: home when the bin is (nearly) full, the battery is low, or all is collected
         all_done = (~self.b_alive).all(1) & (self.ramp_load == 0)
         self.home_flag = ((self.bin >= 0.8 * BIN_CAP) | (self.soc < 0.2) | all_done).astype(F)
         dhome = np.linalg.norm(self.pos - self.home, axis=1)
-        at_home = (self.home_flag > 0.5) & (dhome < 2.0) & (np.abs(self.u) < 0.5) & (self.ramp_load == 0)
+        at_home = (self.home_flag > 0.5) & (dhome < self.home_r) & (np.abs(self.u) < self.home_u) & (self.ramp_load == 0)
         rew += np.where(at_home, 20 + 0.5 * self.bin, 0)
         flat = self.soc <= 0
         rew -= np.where(flat, 20, 0)
         # ---- search waypoints advance when reached
         wp = self.wps[np.arange(n), self.wp_i.astype(int) % 6]
-        self.wp_i += (np.linalg.norm(self.pos - wp, axis=1) < 3.0)
+        self.wp_i += (np.linalg.norm(self.pos - wp, axis=1) < self.wp_r)
         # ---- shaping: getting closer to the goal (potential based), smooth + straight driving, energy
         self._sense()
         phi_new = self._potential(np.arange(n))
@@ -535,7 +557,6 @@ class VecBoat:
         straight = (np.abs(steer) < 0.15) & (self.u > 0.3)
         self.stats["straight_t"] += straight * self.ctrl_dt
         self.stats["yaw_abs"] += straight * np.abs(self.r) * self.ctrl_dt
-        self.stats["collide"] += hit
         self.stats["home"] += at_home
         self.stats["flat"] += flat
         self.stats["ep_ret"] += rew
@@ -614,3 +635,11 @@ class VecBoat:
         x[:, 20] = self.steps / self.max_steps
         x[:, 21] = self.thr_l - self.thr_r
         return np.concatenate([o, x], 1)
+
+
+def make_env(n, **kw):
+    """The pond sim, or the 3 x 1.8 m pool sim when VARUNA_POOL=1 (train.py --pool sets it)."""
+    if os.environ.get("VARUNA_POOL") == "1":
+        from pool_sim import PoolBoat
+        return PoolBoat(n, **kw)
+    return VecBoat(n, **kw)

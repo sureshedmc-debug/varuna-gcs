@@ -29,7 +29,13 @@ OUT = os.path.join(HERE, "out")
 
 
 def main():
-    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(RUNS, "best.pt")
+    args = sys.argv[1:]
+    name = "captain"                              # --name captain_pool -> out/captain_pool.bin (the pool captain)
+    if "--name" in args:
+        i = args.index("--name")
+        name = args[i + 1]
+        del args[i:i + 2]
+    path = args[0] if args else os.path.join(RUNS, "best.pt")
     if not os.path.exists(path):
         path = os.path.join(RUNS, "latest.pt")
     st = torch.load(path, weights_only=False)
@@ -47,7 +53,7 @@ def main():
                    for l in layers],
         "outputs": ["throttle (-1..1 -> 0..1)", "steer (-1..1)", "ramp lower", "ramp hold", "ramp tip"],
     }
-    jp = os.path.join(OUT, "captain.json")
+    jp = os.path.join(OUT, name + ".json")
     json.dump(doc, open(jp, "w"))
     # self-check: the plain maths above gives the same answer as torch
     x = np.random.default_rng(0).normal(0, 1, (8, OBS_DIM)).astype(np.float32)
@@ -60,7 +66,7 @@ def main():
         ref = m.actor(torch.from_numpy(norm(x))).numpy()
     err = float(np.abs(h - ref).max())
     print(f"wrote {jp} ({os.path.getsize(jp)/1024:.0f} KB), plain-maths check max error {err:.2e}")
-    bp = os.path.join(OUT, "captain.bin")
+    bp = os.path.join(OUT, name + ".bin")
     with open(bp, "wb") as f:
         f.write(b"VCAP")
         f.write(np.array([1, OBS_DIM, int(st["it"])], "<i4").tobytes())
@@ -87,7 +93,7 @@ def main():
             def forward(s, obs):
                 return s.a(((obs - mean) / std).clamp(-8, 8))
 
-        op = os.path.join(OUT, "captain.onnx")
+        op = os.path.join(OUT, name + ".onnx")
         torch.onnx.export(Wrapped(), torch.zeros(1, OBS_DIM), op, input_names=["obs"], output_names=["act"],
                           dynamo=False)
         print("wrote", op)

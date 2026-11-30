@@ -29,7 +29,7 @@ import java.util.List;
 /** One screen: what the phone is doing for the boat. The work runs in LinkService. */
 public class MainActivity extends Activity {
     private TextView status, headline, captainLine;
-    private Button battery, captainWatch, captainFull, captainStop;
+    private Button battery, captainWatch, captainFull, captainStop, poolMode, poolStart, poolPark;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     @Override
@@ -97,6 +97,29 @@ public class MainActivity extends Activity {
             if (s != null) s.captainStop("STOP CAPTAIN pressed on the phone", true);
         });
         root.addView(captainStop, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 150));
+        // ---- pool mode (the 10 x 6 ft presentation pool: no GPS, starts from a marked spot)
+        LinearLayout pr = new LinearLayout(this);
+        pr.setOrientation(LinearLayout.HORIZONTAL);
+        pr.setPadding(0, 10, 0, 0);
+        poolMode = new Button(this);
+        poolMode.setOnClickListener(v -> {
+            LinkService s = LinkService.instance;
+            if (s == null || s.pilot == null) return;
+            String err = s.setPoolMode(!s.pilot.pool);
+            if (!err.isEmpty()) toast(err);
+        });
+        poolStart = new Button(this);
+        poolStart.setText("START SPOT");
+        poolStart.setOnClickListener(v -> askStartSpot());
+        poolPark = new Button(this);
+        poolPark.setOnClickListener(v -> {
+            LinkService s = LinkService.instance;
+            if (s != null && s.pilot != null) s.pilot.poolPark(!s.pilot.parkAsked);
+        });
+        pr.addView(poolMode, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        pr.addView(poolStart, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        pr.addView(poolPark, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        root.addView(pr);
         captainLine = new TextView(this);
         captainLine.setTextSize(15);
         captainLine.setTextColor(Color.WHITE);
@@ -145,11 +168,51 @@ public class MainActivity extends Activity {
         return d;
     }
 
+    private void toast(String m) {
+        android.widget.Toast.makeText(this, m, android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    /** The boat is on its mark: dead reckoning starts from here. */
+    private void askStartSpot() {
+        LinkService s = LinkService.instance;
+        if (s == null || s.pilot == null) return;
+        if (!s.pilot.pool) { toast("Switch Pool mode on first"); return; }
+        new AlertDialog.Builder(this)
+                .setTitle("Boat on the start spot?")
+                .setMessage("Put the boat on the start mark: 0.55 m (about 22 inches) out from the middle of one SHORT wall (its centre), "
+                        + "on the pool's centre line, pointing straight down the pool, and keep it still.\n\n"
+                        + "The phone has no GPS indoors: it works out where it is from this spot, the gyro and the motors. "
+                        + "Press this again whenever you put the boat back on the mark.")
+                .setPositiveButton("It is on the mark", (d, w) -> {
+                    String err = s.poolStartSpot();
+                    if (!err.isEmpty()) toast(err);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     /** Full control only after the person on the phone has read the checks and said yes. */
     private void askFullControl() {
         LinkService s = LinkService.instance;
         if (s == null || s.pilot == null) return;
         if (s.captainFull) return;
+        if (s.pilot.pool) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Give the boat to the POOL captain?")
+                    .setMessage("The pool captain will steer, set a gentle throttle (at most 40%) and work the scoop by itself.\n\n"
+                            + "It only drives when:\n"
+                            + " - the VARUNA brain is connected and the boat is ARMED (by you)\n"
+                            + " - you pressed START SPOT with the boat on its mark\n"
+                            + " - the phone's gyro is working\n"
+                            + " - the boat is in HOLD (SwD down) - it then takes MANUAL\n\n"
+                            + "To take the boat back at any time: flip SwD UP on the FS-i6 (the radio always wins), "
+                            + "or press STOP CAPTAIN. Park sends it back to the start spot.\n\n"
+                            + "Keep the radio in your hand and stand by the pool.")
+                    .setPositiveButton("Yes, captain drives", (d, w) -> s.captainStartFull())
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle("Give the boat to the AI captain?")
                 .setMessage("The captain will steer and set the throttle by itself.\n\n"
@@ -226,6 +289,18 @@ public class MainActivity extends Activity {
                 captainFull.setTextColor(Color.WHITE);
                 captainFull.setEnabled(cp != null);
                 captainStop.setAlpha(full ? 1f : 0.55f);
+                boolean pool = cp != null && cp.pool;
+                poolMode.setText(pool ? "Pool mode ON" : "Pool mode off");
+                poolMode.setTextColor(Color.WHITE);
+                poolMode.setBackground(round(pool ? Color.rgb(14, 116, 144) : Color.rgb(40, 52, 66)));
+                poolMode.setEnabled(cp != null);
+                poolStart.setEnabled(pool && !s.captainDriving);
+                poolStart.setTextColor(Color.WHITE);
+                poolStart.setBackground(round(pool && !cp.poolStarted ? Color.rgb(180, 83, 9) : Color.rgb(40, 52, 66)));
+                poolPark.setEnabled(pool);
+                poolPark.setText(pool && cp.parkAsked ? "Parking..." : "Park");
+                poolPark.setTextColor(Color.WHITE);
+                poolPark.setBackground(round(pool && cp.parkAsked ? Color.rgb(21, 128, 61) : Color.rgb(40, 52, 66)));
                 String line = cp == null ? s.captainError
                         : s.captainModeText() + (cp.ready ? String.format(java.util.Locale.US, "  |  thr %.0f%%  steer %s %.2f  |  %s",
                         cp.outThr * 100, cp.outSteer >= 0 ? "R" : "L", Math.abs(cp.outSteer), cp.goal) : "  |  " + cp.why);

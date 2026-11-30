@@ -237,9 +237,10 @@ phone in a figure 8 away from the motors.
 
 ## How it drives (parameters, all changeable)
 
-- **MANUAL / SwD up (the bridge):** throttle goes to both ESCs as the same pulse
-  (`AB_MAN_DIFF 0`, `AB_MAN_HOLD 0`, `AB_STEER_EXPO 0`), and CH4 goes straight to
-  the fin. The laptop's sticks are ignored while the FS-i6 has the boat, and the
+- **MANUAL / SwD up (the bridge):** throttle goes to both ESCs, the outer motor 30 %
+  harder at full steering (`AB_MAN_DIFF 0.3`, as the AI captain was trained; 0 = both
+  always the same pulse; `AB_MAN_HOLD 0`, `AB_STEER_EXPO 0`), and CH4 goes straight to
+  the fin. Boat Link 2.5.0 sets `AB_MAN_DIFF 0.3` once on a brain that still has 0. The laptop's sticks are ignored while the FS-i6 has the boat, and the
   laptop cannot change the mode (it gets "refused: transmitter SwD is on MANUAL").
 - **Heading control (auto modes, ACRO), like a drone's yaw.** An angle loop turns
   the heading error into a wanted turn rate (`AB_HDG_P`, at most `AB_RATE_MAX`).
