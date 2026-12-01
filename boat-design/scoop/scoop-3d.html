@@ -1,0 +1,361 @@
+<title>Winch Scoop Boat</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one working view. The 3D boat fills the top; the winch controls and readouts sit beside it (under it on phones). */
+:root {
+  --bg: #f1f2ee; --panel: #ffffff; --ink: #15222b; --muted: #5a6972; --line: #d5dbda;
+  --accent: #d9530b; --wire: #e0452b; --ok: #2f7d4f; --soft: #e7ebe8;
+  --display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --body: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1519; --panel: #152027; --ink: #e5ecee; --muted: #93a3ab; --line: #26353f;
+  --accent: #ff7a2e; --wire: #ff6b52; --ok: #5cc28a; --soft: #1b2932; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0e1519; --panel: #152027; --ink: #e5ecee; --muted: #93a3ab; --line: #26353f;
+  --accent: #ff7a2e; --wire: #ff6b52; --ok: #5cc28a; --soft: #1b2932; color-scheme: dark }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.5 var(--body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 48px; display: grid; gap: 18px; }
+h1 { font-family: var(--display); font-size: clamp(28px, 4.4vw, 40px); margin: 0; line-height: 1.05; text-wrap: balance; }
+.eyebrow { font: 600 12px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.lede { color: var(--muted); max-width: 72ch; margin: 6px 0 0; }
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+@media (max-width: 920px) { .stage { grid-template-columns: 1fr; } }
+.viewer { position: relative; height: min(70vh, 640px); min-height: 380px; border-radius: 14px; overflow: hidden;
+  background: var(--panel); border: 1.5px solid var(--line); max-width: 100%; }
+.viewer canvas { display: block; touch-action: none; }
+.hint { position: absolute; left: 12px; bottom: 10px; font: 12px var(--mono); color: var(--muted); pointer-events: none; }
+.tl { position: absolute; left: 10px; top: 10px; right: 10px; display: flex; gap: 6px; flex-wrap: wrap; pointer-events: none; }
+.chip { pointer-events: auto; font: 500 13px var(--body); color: var(--ink); background: var(--panel); border: 1.5px solid var(--line);
+  border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.lbl { font: 600 12px var(--body); color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  padding: 2px 7px; border-radius: 6px; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,.12); }
+.lbl.wire { color: var(--wire); border-color: var(--wire); }
+.card { background: var(--panel); border: 1.5px solid var(--line); border-radius: 14px; padding: 16px; min-width: 0; display: grid; gap: 12px; }
+.card h2 { font-family: var(--display); font-size: 21px; margin: 0; }
+.btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.btn { font: 600 15px var(--body); padding: 10px 8px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--soft); color: var(--ink); cursor: pointer; }
+.btn.main { grid-column: 1 / -1; background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn:focus-visible, .chip:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.read { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.read div { background: var(--soft); border-radius: 10px; padding: 8px 10px; }
+.read small { display: block; font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.read b { font: 600 20px var(--mono); font-variant-numeric: tabular-nums; }
+.state { font: 600 16px var(--body); padding: 8px 12px; border-radius: 10px; background: var(--soft); border-left: 4px solid var(--muted); }
+.state.up { border-left-color: var(--ok); } .state.down { border-left-color: var(--accent); }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+.scale { display: flex; justify-content: space-between; font: 12px var(--mono); color: var(--muted); margin-top: -6px; }
+ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 15px; }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Nirmal Dhara Jalyan · winch scoop</div>
+    <h1>A DC winch lifts the scoop, gravity lowers it</h1>
+    <p class="lede">Your boat as it is: one motor with a 10-inch prop and one rudder at the back. At the front, a platform at motor height carries a geared DC motor with a spool. A wire runs from the spool to the scoop's front edge: wind it in and the scoop swings up and tips the plastic into the bin; let it out and the scoop drops back into the water.</p>
+  </header>
+
+  <section class="stage">
+    <div class="viewer" id="viewer">
+      <div class="tl" id="toggles"></div>
+      <div class="hint">drag to rotate · scroll or pinch to zoom</div>
+    </div>
+    <div class="card">
+      <h2>Run the winch</h2>
+      <div class="btns">
+        <button class="btn main" id="run">Run a pick-up</button>
+        <button class="btn" id="down">Lower</button>
+        <button class="btn" id="stop">Stop</button>
+        <button class="btn" id="up">Raise</button>
+      </div>
+      <input type="range" id="pos" min="-25" max="65" step="1" value="-25" aria-label="Scoop angle">
+      <div class="scale"><span>in water −25°</span><span>level</span><span>tipped 65°</span></div>
+      <div class="state" id="state">Motor stopped · scoop in the water</div>
+      <div class="read">
+        <div><small>Scoop angle</small><b id="ang">−25°</b></div>
+        <div><small>Wire wound in</small><b id="wire">0 mm</b></div>
+        <div><small>Spool turns</small><b id="turns">0.0</b></div>
+        <div><small>Lever on hinge</small><b id="lever">111 mm</b></div>
+      </div>
+      <h2>How it works</h2>
+      <ol>
+        <li>Scoop down: its front lip sits under the water and floating plastic drifts on as the boat moves forward.</li>
+        <li>The DC motor turns one way: the spool winds the wire in and pulls the scoop's front edge up.</li>
+        <li>Past about 40°, the plastic slides back over the hinge and drops into the bin.</li>
+        <li>The motor turns the other way: the wire pays out and the scoop's own weight lowers it.</li>
+        <li>Two limit switches (top and bottom) stop the motor at each end.</li>
+      </ol>
+    </div>
+  </section>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+
+// mm. x = across, y = up from the deck (deck = 0), z = along the boat (bow at -290, stern at +290).
+const B = { HALF_L: 290, HALF_W: 190, DEPTH: 130, WATER: -90,
+  HINGE_Z: -290, SCOOP_L: 300, SCOOP_W: 250, MIN: -25, MAX: 65,
+  SPOOL: new THREE.Vector3(0, 228, -212), SPOOL_R: 12, HUB: 170, PROP_R: 127 };
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const $ = (id) => document.getElementById(id);
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const opts = { prop: true, labels: true, water: true };
+
+const host = $("viewer");
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+host.prepend(renderer.domElement);
+const labels = new CSS2DRenderer();
+Object.assign(labels.domElement.style, { position: "absolute", top: "0", pointerEvents: "none" });
+host.appendChild(labels.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(34, 1, 5, 9000);
+camera.position.set(-980, 620, -820);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 40, -120);
+controls.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a9aa3, 1.7));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(-400, 800, -300);
+scene.add(sun);
+
+const mat = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o });
+const WOOD = mat(0xc9a676), DARK = mat(0x2c3440, { metalness: 0.2 }), METAL = mat(0x9aa3ad, { metalness: 0.6, roughness: 0.35 });
+const WHITE = mat(0xf3f3ef);
+function edges(m) { m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x2a333a, transparent: true, opacity: 0.3 }))); return m; }
+function box(w, h, d, m, x, y, z, parent = scene) {
+  const g = edges(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m));
+  g.position.set(x, y, z); parent.add(g); return g;
+}
+function cyl(r, h, m, x, y, z, axis = "y", parent = scene, seg = 24) {
+  const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), m);
+  c.position.set(x, y, z);
+  if (axis === "z") c.rotation.x = Math.PI / 2;
+  if (axis === "x") c.rotation.z = Math.PI / 2;
+  parent.add(c); return c;
+}
+const labelObjs = [];
+function label(text, obj, offset, cls = "") {
+  const d = document.createElement("div");
+  d.className = "lbl " + cls; d.textContent = text;
+  const o = new CSS2DObject(d); o.position.copy(offset); obj.add(o); labelObjs.push(o); return o;
+}
+
+// ── hull: tricolour bands, with the bin as an open well at the bow
+function band(y0, h, color, withWell) {
+  const r = 70, L = B.HALF_L, W = B.HALF_W;
+  const s = new THREE.Shape();
+  s.moveTo(-W + r, -L); s.lineTo(W - r, -L); s.quadraticCurveTo(W, -L, W, -L + r); s.lineTo(W, L - r);
+  s.quadraticCurveTo(W, L, W - r, L); s.lineTo(-W + r, L); s.quadraticCurveTo(-W, L, -W, L - r); s.lineTo(-W, -L + r);
+  s.quadraticCurveTo(-W, -L, -W + r, -L);
+  if (withWell) {
+    const h2 = new THREE.Path();
+    h2.moveTo(-130, -280); h2.lineTo(-130, -110); h2.lineTo(130, -110); h2.lineTo(130, -280); h2.closePath();
+    s.holes.push(h2);
+  }
+  const g = new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 10 });
+  g.rotateX(Math.PI / 2);            // shape y -> world z, depth -> world -y
+  const m = new THREE.Mesh(g, mat(color, { roughness: 0.9 }));
+  m.position.y = y0 + h; scene.add(m); return m;
+}
+band(-130, 43, 0x2e9e4f, false); band(-87, 44, 0xf4f3ee, true); const top = band(-43, 43, 0xf08a2c, true);
+label("Hull (thermocol)", top, new THREE.Vector3(-B.HALF_W - 10, 0, 150));
+// bin floor inside the well
+const binFloor = box(260, 4, 170, mat(0x9fb3bd, { transparent: true, opacity: 0.9 }), 0, -85, -195);
+label("Bin", binFloor, new THREE.Vector3(0, 40, 40));
+
+// ── water
+const water = new THREE.Mesh(new THREE.PlaneGeometry(2600, 2000), new THREE.MeshStandardMaterial({ color: 0x237f93, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
+water.rotation.x = -Math.PI / 2; water.position.set(0, B.WATER, -250); scene.add(water);
+
+// ── back: one motor with a 10-inch prop and one rudder
+box(45, 230, 6, WOOD, 0, 115, 273);
+cyl(14, 30, METAL, 0, B.HUB, 291, "z");
+const hub = new THREE.Group(); hub.position.set(0, B.HUB, 316); scene.add(hub);
+const spinner = new THREE.Mesh(new THREE.ConeGeometry(10, 20, 20), METAL); spinner.rotation.x = Math.PI / 2; spinner.position.z = 9; hub.add(spinner);
+for (const a of [0, Math.PI]) {
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(B.PROP_R - 10, 20, 2.5), DARK);
+  blade.position.set(Math.cos(a) * (B.PROP_R / 2 + 4), Math.sin(a) * (B.PROP_R / 2 + 4), 0);
+  blade.rotation.z = a; blade.rotation.x = 0.25; hub.add(blade);
+}
+hub.add(new THREE.Mesh(new THREE.CircleGeometry(B.PROP_R, 40), new THREE.MeshBasicMaterial({ color: 0x33404d, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false })));
+label("Motor + 10-inch prop", hub, new THREE.Vector3(B.PROP_R + 20, 40, 0));
+box(30, 6, 110, WOOD, 0, 30, 330);                      // rudder arm from the tower
+const rudder = new THREE.Group(); rudder.position.set(0, 0, 372); scene.add(rudder);
+box(5, 200, 120, mat(0x2f6fd6, { transparent: true, opacity: 0.88 }), 0, 170, 48, rudder);
+cyl(2, 240, METAL, 0, 150, 0, "y", rudder);
+label("Rudder", rudder, new THREE.Vector3(0, 285, 60));
+
+// ── winch platform at the bow, at motor height
+const posts = [-85, 85].map((x) => box(20, 200, 20, WOOD, x, 100, -200));
+const platform = box(210, 6, 90, WOOD, 0, 203, -200);
+label("Winch platform", platform, new THREE.Vector3(140, 0, 30));
+const gear = cyl(13, 62, METAL, -62, 228, -200, "x");
+box(30, 28, 26, DARK, -100, 222, -200);
+label("DC gear motor (12 V, 30–60 rpm)", gear, new THREE.Vector3(-70, 40, 0));
+const spool = new THREE.Group(); spool.position.set(0, 228, -200); scene.add(spool);
+cyl(B.SPOOL_R, 34, mat(0xe7ebef), 0, 0, 0, "x", spool, 20);
+cyl(22, 3, WOOD, 17, 0, 0, "x", spool); cyl(22, 3, WOOD, -17, 0, 0, "x", spool);
+box(2, 20, 4, DARK, 0, B.SPOOL_R + 2, 0, spool);         // a mark so the spool's turning shows
+label("Spool", spool, new THREE.Vector3(40, 30, 0));
+// limit switches
+const swTop = box(14, 10, 8, mat(0x2f7d4f), 110, 12, -283);
+const swBot = box(14, 10, 8, mat(0xd9530b), -110, 12, -283);
+label("Limit switches (top / bottom)", swBot, new THREE.Vector3(-70, 34, 10));
+
+// ── scoop on its hinge at the bow
+const pivot = new THREE.Group(); pivot.position.set(0, 0, B.HINGE_Z); scene.add(pivot);
+const MESH = mat(0xb7c2c8, { transparent: true, opacity: 0.55, side: THREE.DoubleSide, metalness: 0.3 });
+const plate = box(B.SCOOP_W, 3, B.SCOOP_L, MESH, 0, 0, -B.SCOOP_L / 2, pivot);
+const gridPts = [];
+for (let x = -B.SCOOP_W / 2; x <= B.SCOOP_W / 2; x += 25) gridPts.push(x, 2, 0, x, 2, -B.SCOOP_L);
+for (let z = 0; z >= -B.SCOOP_L; z -= 25) gridPts.push(-B.SCOOP_W / 2, 2, z, B.SCOOP_W / 2, 2, z);
+const gg = new THREE.BufferGeometry(); gg.setAttribute("position", new THREE.Float32BufferAttribute(gridPts, 3));
+pivot.add(new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: 0x5f6d75, transparent: true, opacity: 0.55 })));
+for (const sx of [-1, 1]) box(4, 45, B.SCOOP_L, WHITE, sx * B.SCOOP_W / 2, 22, -B.SCOOP_L / 2, pivot);
+const lipBar = box(B.SCOOP_W, 8, 8, WHITE, 0, 22, -B.SCOOP_L, pivot);
+cyl(3, B.SCOOP_W + 30, METAL, 0, 0, 0, "x", pivot);         // hinge rod
+label("Scoop (mesh on sunboard)", plate, new THREE.Vector3(-B.SCOOP_W / 2 - 30, 20, -120));
+label("Hinge", pivot, new THREE.Vector3(B.SCOOP_W / 2 + 40, 10, 0));
+const tipLocal = new THREE.Vector3(0, 26, -B.SCOOP_L);
+
+// ── wire (spool front to the scoop's front bar)
+const wire = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 1, 8), mat(css("--wire") || "#e0452b", { roughness: 0.4 }));
+scene.add(wire);
+const wireTag = new THREE.Object3D(); scene.add(wireTag);
+label("Lifting wire (braided fishing line)", wireTag, new THREE.Vector3(0, 0, 0), "wire");
+const spoolExit = B.SPOOL.clone();
+function wireEnds() { return [spoolExit, pivot.localToWorld(tipLocal.clone())]; }
+
+// ── a floating bottle for the pick-up demo
+const bottle = new THREE.Group();
+const bodyM = mat(0x7fd1e6, { transparent: true, opacity: 0.85 });
+const bb = cyl(22, 120, bodyM, 0, 0, 0, "x", bottle); cyl(9, 26, mat(0x1f6fd6), 72, 0, 0, "x", bottle);
+scene.add(bottle);
+const BOTTLE_HOME = new THREE.Vector3(0, B.WATER + 12, -760);
+bottle.position.copy(BOTTLE_HOME);
+
+// ── state
+let angle = B.MIN, target = B.MIN, motor = 0;        // motor: +1 winding in, -1 paying out
+const RATE = 22;                                      // degrees per second
+function lengthAt(a) {
+  const keep = pivot.rotation.x; pivot.rotation.x = THREE.MathUtils.degToRad(a); pivot.updateMatrixWorld(true);
+  const [s, t] = wireEnds(); const L = s.distanceTo(t); pivot.rotation.x = keep; pivot.updateMatrixWorld(true); return L;
+}
+const L0 = lengthAt(B.MIN);
+function leverAt(a) {
+  const keep = pivot.rotation.x; pivot.rotation.x = THREE.MathUtils.degToRad(a); pivot.updateMatrixWorld(true);
+  const [s, t] = wireEnds(); pivot.rotation.x = keep; pivot.updateMatrixWorld(true);
+  const F = s.clone().sub(t).normalize(), r = t.clone().sub(pivot.position);
+  return Math.abs(r.z * F.y - r.y * F.z);
+}
+
+function setTarget(a) { target = THREE.MathUtils.clamp(a, B.MIN, B.MAX); }
+$("up").onclick = () => { demo = null; setTarget(B.MAX); };
+$("down").onclick = () => { demo = null; setTarget(B.MIN); };
+$("stop").onclick = () => { demo = null; setTarget(angle); };
+$("pos").oninput = (e) => { demo = null; setTarget(Number(e.target.value)); };
+
+// pick-up demo: lower, bottle drifts on, raise, bottle tips into the bin, lower
+let demo = null;
+$("run").onclick = () => { demo = { step: 0, t: 0 }; bottle.position.copy(BOTTLE_HOME); bottle.rotation.set(0, 0, 0); scene.attach(bottle); setTarget(B.MIN); };
+function runDemo(dt) {
+  if (!demo) return;
+  demo.t += dt;
+  if (demo.step === 0 && Math.abs(angle - B.MIN) < 0.5) { demo.step = 1; demo.t = 0; }
+  else if (demo.step === 1) {                     // drift onto the scoop
+    bottle.position.z += dt * 150;
+    const d = B.HINGE_Z - bottle.position.z;              // distance in front of the hinge
+    bottle.position.y = Math.max(B.WATER + 12, -d * Math.tan(THREE.MathUtils.degToRad(-B.MIN)) + 24);
+    if (bottle.position.z > B.HINGE_Z - 170) { pivot.attach(bottle); demo.step = 2; setTarget(B.MAX); }
+  } else if (demo.step === 2 && angle > 40) {     // slides back over the hinge into the bin
+    scene.attach(bottle); demo.step = 3; demo.t = 0; demo.from = bottle.position.clone();
+  } else if (demo.step === 3) {
+    const k = Math.min(1, demo.t / 0.9), to = new THREE.Vector3(0, -60, -190);
+    bottle.position.lerpVectors(demo.from, to, k); bottle.position.y += Math.sin(k * Math.PI) * 60;
+    if (k >= 1 && Math.abs(angle - B.MAX) < 0.5) { demo.step = 4; setTarget(B.MIN); }
+  } else if (demo.step === 4 && Math.abs(angle - B.MIN) < 0.5) { demo = null; }
+}
+
+// ── toggles
+const TOG = [["prop", "Prop on"], ["labels", "Labels"], ["water", "Water"]];
+const VIEWS = { "3D": [[-980, 620, -820], [0, 40, -120]], "Side": [[-1650, 220, -40], [0, 80, -40]], "Front": [[0, 380, -1400], [0, 60, -150]] };
+$("toggles").innerHTML = TOG.map(([k, t]) => `<button class="chip" id="c-${k}" aria-pressed="${opts[k]}">${t}</button>`).join("")
+  + Object.keys(VIEWS).map((v) => `<button class="chip" data-view="${v}">${v} view</button>`).join("");
+TOG.forEach(([k]) => $(`c-${k}`).addEventListener("click", (e) => {
+  opts[k] = !opts[k]; e.currentTarget.setAttribute("aria-pressed", String(opts[k]));
+  if (k === "labels") labelObjs.forEach((o) => (o.visible = opts.labels));
+  if (k === "water") water.visible = opts.water;
+}));
+document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => {
+  const [p, t] = VIEWS[b.dataset.view]; camera.position.set(...p); controls.target.set(...t); controls.update();
+}));
+
+function resize() {
+  const w = host.clientWidth, h = host.clientHeight;
+  renderer.setSize(w, h); labels.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(host);
+function theme() { scene.background = new THREE.Color(css("--panel") || "#ffffff"); }
+theme();
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", theme);
+new MutationObserver(theme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+function readout() {
+  const a = Math.round(angle), wound = Math.max(0, L0 - lengthAt(angle));
+  $("ang").textContent = `${a > 0 ? "+" : a < 0 ? "−" : ""}${Math.abs(a)}°`;
+  $("wire").textContent = `${Math.round(wound)} mm`;
+  $("turns").textContent = (wound / (2 * Math.PI * B.SPOOL_R)).toFixed(1);
+  $("lever").textContent = `${Math.round(leverAt(angle))} mm`;
+  if (Number($("pos").value) !== a) $("pos").value = a;
+  const st = $("state");
+  st.className = "state" + (motor > 0 ? " up" : motor < 0 ? " down" : "");
+  st.textContent = motor > 0 ? "Motor winding in · scoop rising"
+    : motor < 0 ? "Motor paying out · scoop lowering by its own weight"
+    : angle <= B.MIN + 0.5 ? "Motor stopped · scoop in the water (bottom switch)"
+    : angle >= B.MAX - 0.5 ? "Motor stopped · scoop tipped (top switch)" : "Motor stopped";
+  return wound;
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  runDemo(dt);
+  const d = target - angle;
+  motor = Math.abs(d) < 0.3 ? 0 : Math.sign(d);
+  angle += motor * Math.min(Math.abs(d), RATE * dt);
+  pivot.rotation.x = THREE.MathUtils.degToRad(angle);
+  pivot.updateMatrixWorld(true);
+  const [s, t] = wireEnds();
+  wire.position.copy(s.clone().add(t).multiplyScalar(0.5));
+  wire.scale.y = s.distanceTo(t);
+  wire.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), t.clone().sub(s).normalize());
+  wireTag.position.copy(s.clone().lerp(t, 0.55)).add(new THREE.Vector3(-20, 18, 0));
+  const wound = readout();
+  spool.rotation.x = -wound / B.SPOOL_R;
+  swTop.material.emissive?.set(angle >= B.MAX - 0.5 ? 0x2f7d4f : 0x000000);
+  swBot.material.emissive?.set(angle <= B.MIN + 0.5 ? 0xd9530b : 0x000000);
+  if (opts.prop && !reduce) hub.rotation.z += dt * 40;
+  controls.update();
+  renderer.render(scene, camera);
+  labels.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+resize();
+requestAnimationFrame(frame);
+</script>
