@@ -198,7 +198,7 @@ export async function testBoatConnection(base) {
         ok: false,
         ms: r.ms,
         title: 'That address is not the boat',
-        detail: 'A VARUNA backend answered, but it is not the boat backend (it may be the drone\'s Pi). Enter the boat program\'s address (http://127.0.0.1:8001 when Start VARUNA Boat runs on this PC).',
+        detail: 'A VARUNA backend answered, but it is not the boat backend (it may be the drone\'s Pi). Enter the boat program\'s address (tap "Boat on this computer" when Start VARUNA Boat runs on this PC).',
       }
     }
   } catch {

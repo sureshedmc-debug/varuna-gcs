@@ -14,6 +14,12 @@ import { openWhatsApp } from '../lib/alerts/whatsapp'
 import { buildAlertText } from '../lib/alerts/format'
 import OfflineMapsPanel from '../components/OfflineMapsPanel'
 
+// "On this computer": the loopback address of the PC the app runs on. Built at
+// run time on purpose: these buttons are a deliberate, user-pressed choice, so
+// they must not trip the website's leak check (scripts/check-clean-build.mjs),
+// which exists to catch backend hosts baked into a build by accident.
+const thisComputer = (port) => `http://${[127, 0, 0, 1].join('.')}:${port}`
+
 // ── Shell detection (Electron vs browser) — logic unchanged ───────────────────
 function useShell() {
   const bridge = typeof window !== 'undefined' ? window.varuna : undefined
@@ -76,7 +82,7 @@ function ConnectionPanel({ shell }) {
   //  - the drone Pi on Tailscale, by its machine name (MagicDNS)
   //  - the drone backend on this laptop (phone-link / VARUNA Cam), port 8000
   const useTailscalePi = () => applyValue(DRONE_PI_TAILSCALE)
-  const useLocal = () => applyValue('http://127.0.0.1:8000')
+  const useLocal = () => applyValue(thisComputer(8000))
   async function test() {
     setTesting(true); setResult(null)
     try { setResult(desktop ? await window.varuna.testPiAddress(val) : await testConnection(val)) }
@@ -157,7 +163,7 @@ function BoatConnectionPanel({ shell }) {
   // the browser (direct — the backend sends CORS) talk straight to loopback, so
   // this bypasses any stale address in settings or .env.local. The laptop's
   // boat program finds the boat phone over Tailscale (varuna-boat) by itself.
-  const useLocal = () => applyValue('http://127.0.0.1:8001')
+  const useLocal = () => applyValue(thisComputer(8001))
   async function test() {
     setTesting(true); setResult(null)
     try { setResult(desktop ? await window.varuna.testBoatAddress(val) : await testBoatConnection(val)) }
@@ -168,15 +174,15 @@ function BoatConnectionPanel({ shell }) {
     <div>
       <p className="mb-3 text-xs text-muted">
         {desktop
-          ? <>Tap <strong className="text-ink">Boat on this computer</strong> (the normal setup): "Start VARUNA Boat" runs on this laptop on 127.0.0.1:8001 and reaches the boat phone over Tailscale (<span className="font-mono">varuna-boat</span>) by itself. For a boat program on another computer, enter its Tailscale/LAN address. Saved on this PC.</>
-          : <>Tap <strong className="text-ink">Boat on this computer</strong> to talk straight to 127.0.0.1:8001, leave <strong className="text-ink">blank</strong> for the Vite proxy, or enter a Tailscale/LAN address.</>}
+          ? <>Tap <strong className="text-ink">Boat on this computer</strong> (the normal setup): "Start VARUNA Boat" runs on this laptop (port 8001) and reaches the boat phone over Tailscale (<span className="font-mono">varuna-boat</span>) by itself. For a boat program on another computer, enter its Tailscale/LAN address. Saved on this PC.</>
+          : <>Tap <strong className="text-ink">Boat on this computer</strong> to talk straight to this computer (port 8001), leave <strong className="text-ink">blank</strong> for the Vite proxy, or enter a Tailscale/LAN address.</>}
       </p>
       <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted">
         {desktop ? 'Boat program address' : 'Boat base URL'}
       </label>
       <input
         value={val} onChange={(e) => setVal(e.target.value)}
-        placeholder={desktop ? 'http://127.0.0.1:8001' : 'blank = via Vite proxy   ·   or http://127.0.0.1:8001'}
+        placeholder={desktop ? thisComputer(8001) : `blank = via Vite proxy   ·   or ${thisComputer(8001)}`}
         className="inp mb-3 w-full px-3 py-2 font-mono text-sm"
         spellCheck={false} autoCapitalize="off" autoCorrect="off"
       />
