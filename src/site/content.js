@@ -79,6 +79,7 @@ export const COMPARE = [
 
 export const GALLERY = [
   { type: 'video', src: 'hero-1080', poster: 'hero-1080', title: 'First flight', sub: 'Varuna takes off over the school field', wide: true },
+  { type: 'video', src: 'night-mission', poster: 'night-mission', title: 'Night mission', sub: 'Varuna lifts off under the floodlights while the boat sets out on the pool', wide: true },
   { type: 'img', src: 'p-boat2-model', title: 'Nirmal Dhara Jalyan 2.0', sub: 'The air boat: scoop ramp, bin and twin fins', wide: true },
   { type: 'img', src: 'p-boat-top', title: 'Nirmal Dhara Jalyan', sub: 'The first boat on its test pool' },
   { type: 'img', src: 'p-detect', title: 'What the drone sees', sub: 'The AI marks a plastic bag' },
