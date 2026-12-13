@@ -32,15 +32,14 @@ export function headline(t, a, b, lines, y = 0.215, size = 92, sub = null) {
   if (sub) kText(t, a, b, sub, W / 2, yy + 8 * S, 40, '#E9EEF2', { weight: 600, delay: 0.3, glow: 0 });
 }
 
-// Chapter pill "01 · SILICON" + HUD corner brackets that draw in.
+// Chapter pill "01 · SILICON" (no corner brackets).
 export function chapter(t, a, b, num, name, y = 0.165, col = HY.lime) {
   const k = env(t, a, b, 0.35); if (k <= 0) return; const str = `${String(num).padStart(2, '0')} · ${name}`;
   ctx.save(); ctx.globalAlpha = k; ctx.font = `700 ${30 * S}px ${MONO}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.letterSpacing = `${4 * S}px`; const w = ctx.measureText(str).width + 46 * S, h = 52 * S, cy = H * y;
   rr(W / 2 - w / 2, cy - h / 2, w, h, h / 2); ctx.fillStyle = 'rgba(5,7,10,0.65)'; ctx.fill(); ctx.lineWidth = 3 * S; ctx.strokeStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 12 * S; ctx.stroke();
   ctx.shadowBlur = 0; ctx.fillStyle = col; ctx.fillText(str, W / 2, cy + 2 * S);
-  const L = 56 * S * easeOut(prog(t, a, a + 0.45)), bx = W * 0.11, by = cy - 20 * S, bw = W * 0.78; ctx.lineWidth = 4 * S;
-  ctx.beginPath(); ctx.moveTo(bx, by + L); ctx.lineTo(bx, by); ctx.lineTo(bx + L, by); ctx.moveTo(bx + bw - L, by); ctx.lineTo(bx + bw, by); ctx.lineTo(bx + bw, by + L); ctx.stroke(); ctx.restore();
+  ctx.restore(); // corner brackets removed (user: keep it clean)
 }
 
 // Progress stepper: n dots, glowing line fills to step i (+u within step).
