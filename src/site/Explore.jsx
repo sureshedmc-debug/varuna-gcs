@@ -1,7 +1,7 @@
 // The website's home page (/): the two ways in — open the app, or explore —
 // then the whole project as one long story: problem, how it works, the
 // machines, why it is different, photos and film, who made it, and feedback.
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { navigate } from './router'
 import { EASE, Icon, LoopVideo, Nav, Footer, Reveal, useActiveSection } from './parts'
@@ -12,6 +12,7 @@ import { Shine, usePhotoReveal } from './scrollFx'
 import { Cursor, DetectOverlay, DroneProgress, Marquee, MissionMap, RiseText, Roll, StepsRail, depth, flatten, useFooterWater, useMagnetic } from './fx'
 import { openDownloads } from './downloads'
 import Chapters from './Chapters'
+import RiverHero from './RiverHero'
 import { scrollToId, useSmoothScroll } from './smooth'
 
 const SECTIONS = ['achievements', 'story', 'how', 'boat2', 'water', 'boat', 'tech', 'gallery', 'team', 'feedback']
@@ -123,6 +124,13 @@ export default function Explore() {
   const active = useActiveSection(SECTIONS)
   const [view, setView] = useState(null) // { items, index }
   useSmoothScroll()
+  // the opening plays on the river first; the headline and cards follow it
+  const [intro, setIntro] = useState(() => typeof window === 'undefined' || !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const endIntro = useCallback(() => setIntro(false), [])
+  useEffect(() => {
+    document.documentElement.classList.toggle('vs-intro', intro)
+    return () => document.documentElement.classList.remove('vs-intro')
+  }, [intro])
   usePhotoReveal()
   useMagnetic('.vs-nav-dl, .vs-choice')
   useFooterWater()
@@ -135,9 +143,8 @@ export default function Explore() {
       <DroneProgress />
 
       {/* ── opening ── */}
-      <section className="vs-xhero">
-        <div className="vs-hero-media"><LoopVideo name="hero-1080" phone="hero-540" eager /></div>
-        <div className="vs-aurora" />
+      <section className={`vs-xhero${intro ? ' is-intro' : ''}`}>
+        <div className="vs-hero-media is-river"><RiverHero onIntroDone={endIntro} /></div>
         <div className="vs-hero-body">
           <motion.a href="#achievements" className="vs-award-pill" onClick={toSection('achievements')}
             initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2, duration: 0.9, ease: EASE }}>

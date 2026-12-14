@@ -52,7 +52,7 @@ function canvasTex(w, h, draw, srgb = true) {
   return t
 }
 
-function makeTextures() {
+export function makeTextures() {
   const glow = canvasTex(256, 256, (g, w, h) => {
     const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2)
     r.addColorStop(0, 'rgba(255,255,255,1)')
@@ -139,7 +139,7 @@ function bladeGeometry(R) {
 }
 
 /** Professional X-frame quadcopter. Nose faces +Z. */
-function buildDrone(tex, envMap) {
+export function buildDrone(tex, envMap) {
   const envMats = []
   const env = (m, k) => {
     m.envMap = envMap

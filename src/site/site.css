@@ -1207,3 +1207,75 @@ textarea.vs-input { resize: vertical; min-height: 130px; line-height: 1.55; }
 .vs-ch-still .vs-ch-media.is-contain img { object-fit: contain; }
 .vs-ch-still .vs-ch-body { padding: 0; }
 .vs-ch-still p { margin: 0; max-width: 60ch; color: var(--ink2); line-height: 1.6; }
+
+/* ── real-time river behind the opening screen ── */
+.vs-river { display: block; width: 100%; height: 100%; background: linear-gradient(180deg, #0d1430 0%, #6b3a46 42%, #f07a3c 50%, #120f16 52%, #05070a 100%); }
+.vs-hero-media.is-river::after {
+  background:
+    linear-gradient(180deg, rgba(4, 6, 10, 0.55) 0%, rgba(4, 6, 10, 0) 22%),
+    linear-gradient(90deg, rgba(4, 6, 10, 0.72) 0%, rgba(4, 6, 10, 0.35) 38%, rgba(4, 6, 10, 0) 62%),
+    linear-gradient(180deg, rgba(4, 6, 10, 0) 70%, #04060a 100%);
+  pointer-events: none;
+}
+
+/* the boat, the drone and their labels over the river */
+.vs-hero-media.is-river { overflow: hidden; }
+.vs-river-3d, .vs-hud-root { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.vs-river-3d { z-index: 1; }
+.vs-hero-media.is-river::after { z-index: 2; }
+.vs-hud-root { z-index: 3; }
+.vs-hud { position: absolute; inset: 0; opacity: 0; transition: opacity 0.8s var(--ease); }
+.vs-hud.is-on { opacity: 1; }
+.vs-hud-tag {
+  position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 7px; white-space: nowrap;
+  margin: -34px 0 0 0; translate: -50% 0; padding: 6px 11px 6px 9px; border-radius: 999px;
+  background: rgba(8, 10, 14, 0.52); border: 1px solid rgba(255, 255, 255, 0.14); backdrop-filter: blur(10px);
+  font-size: 12px; line-height: 1; color: #fff; will-change: transform;
+}
+.vs-hud-tag b { font-weight: 600; }
+.vs-hud-tag em { font-style: normal; color: rgba(255, 255, 255, 0.66); }
+.vs-hud-tag .dot { width: 7px; height: 7px; border-radius: 50%; background: #67e8f9; box-shadow: 0 0 10px #67e8f9; }
+.vs-hud-tag.is-boat .dot { background: #4ade80; box-shadow: 0 0 10px #4ade80; }
+.vs-hud-tag.is-alert .dot { background: #ffb547; box-shadow: 0 0 12px #ffb547; animation: vs-hud-blink 0.9s steps(2) infinite; }
+.vs-hud-tag.is-alert em { color: #ffd08a; }
+@keyframes vs-hud-blink { 50% { opacity: 0.35; } }
+.vs-hud-lock {
+  --sz: 40px; position: absolute; left: 0; top: 0; width: var(--sz); height: var(--sz); margin: calc(var(--sz) / -2) 0 0 calc(var(--sz) / -2);
+  opacity: 0; transition: opacity 0.25s; will-change: transform;
+}
+.vs-hud-lock.is-on { opacity: 1; }
+.vs-hud-lock i { position: absolute; width: 28%; height: 28%; border: 0 solid #ffb547; filter: drop-shadow(0 0 4px rgba(255, 181, 71, 0.7)); }
+.vs-hud-lock i:nth-child(1) { left: 0; top: 0; border-left-width: 2px; border-top-width: 2px; }
+.vs-hud-lock i:nth-child(2) { right: 0; top: 0; border-right-width: 2px; border-top-width: 2px; }
+.vs-hud-lock i:nth-child(3) { left: 0; bottom: 0; border-left-width: 2px; border-bottom-width: 2px; }
+.vs-hud-lock i:nth-child(4) { right: 0; bottom: 0; border-right-width: 2px; border-bottom-width: 2px; }
+.vs-hud-lab {
+  position: absolute; left: calc(100% + 8px); top: -4px; display: flex; gap: 6px; white-space: nowrap; padding: 4px 8px; border-radius: 6px;
+  background: rgba(255, 181, 71, 0.95); color: #1a1206; font-size: 11.5px; line-height: 1.2;
+}
+.vs-hud-lab b { font-weight: 600; }
+.vs-hud-lab em { font-style: normal; font-variant-numeric: tabular-nums; }
+.vs-hud-link { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; opacity: 0; transition: opacity 0.3s; }
+.vs-hud-link.is-on { opacity: 1; }
+.vs-hud-link line { stroke: rgba(255, 196, 110, 0.7); stroke-width: 1.2; stroke-dasharray: 4 5; }
+
+/* the opening: the headline and cards wait for the boat to land */
+.vs-xhero .vs-hero-body { transition: opacity 0.9s var(--ease); }
+.vs-xhero .vs-hero-body > * { transition: translate 1.1s var(--ease), filter 1.1s var(--ease); }
+.vs-xhero.is-intro .vs-hero-body { opacity: 0; pointer-events: none; }
+.vs-xhero.is-intro .vs-hero-body > * { translate: 0 44px; filter: blur(8px); }
+.vs-xhero .vs-hero-body > :nth-child(2) { transition-delay: 0.06s; }
+.vs-xhero .vs-hero-body > :nth-child(3) { transition-delay: 0.12s; }
+.vs-xhero .vs-hero-body > :nth-child(4) { transition-delay: 0.18s; }
+.vs-xhero .vs-hero-body > :nth-child(5) { transition-delay: 0.24s; }
+.vs-xhero .vs-hero-body > :nth-child(6) { transition-delay: 0.3s; }
+.vs-xhero .vs-hero-body > :nth-child(n + 7) { transition-delay: 0.36s; }
+@media (max-width: 760px) { .vs-hud-tag { font-size: 11px; } .vs-hud-lab { font-size: 10.5px; } }
+
+/* opening: nothing but the river until the boat has sailed off */
+.vs-nav { transition: opacity 0.9s ease, translate 0.9s ease; }
+html.vs-intro .vs-nav { opacity: 0 !important; translate: 0 -16px; pointer-events: none; }
+html.vs-intro .vs-hud-root { opacity: 0; }
+.vs-hud-root { transition: opacity 0.8s ease; }
+html.vs-intro .vs-hero-media.is-river::after { opacity: 0; }
+.vs-hero-media.is-river::after { transition: opacity 1.2s ease; }
