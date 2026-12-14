@@ -11,12 +11,14 @@ import WaterBackground from './WaterBackground'
 import { Shine, usePhotoReveal } from './scrollFx'
 import { Cursor, DetectOverlay, DroneProgress, Marquee, MissionMap, RiseText, Roll, StepsRail, depth, flatten, useFooterWater, useMagnetic } from './fx'
 import { openDownloads } from './downloads'
+import Chapters from './Chapters'
+import { scrollToId, useSmoothScroll } from './smooth'
 
 const SECTIONS = ['achievements', 'story', 'how', 'boat2', 'water', 'boat', 'tech', 'gallery', 'team', 'feedback']
 
 const toSection = (id) => (e) => {
   e.preventDefault()
-  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
+  scrollToId(id)
 }
 
 const rise = (i) => ({
@@ -120,6 +122,7 @@ const FILM = [{ type: 'video', src: 'film', poster: 'p-poster', title: 'VARUNA A
 export default function Explore() {
   const active = useActiveSection(SECTIONS)
   const [view, setView] = useState(null) // { items, index }
+  useSmoothScroll()
   usePhotoReveal()
   useMagnetic('.vs-nav-dl, .vs-choice')
   useFooterWater()
@@ -164,7 +167,7 @@ export default function Explore() {
               text="Plan missions, watch the drone's AI feed and drive the boat. Sign in first." onClick={() => navigate('/app')} />
             <Choice i={2} icon="compass" small="For everyone" title="Explore Varuna"
               text="The problem, how it works, the machines, the team, photos and the film."
-              onClick={() => document.getElementById('story')?.scrollIntoView({ behavior: 'smooth' })} />
+              onClick={() => scrollToId('ch-problem')} />
           </div>
 
           <motion.button type="button" className="vs-dlbtn" onClick={openDownloads} {...rise(3)}>
@@ -195,6 +198,8 @@ export default function Explore() {
         <Marquee items={STACK} />
         <Marquee items={[...STACK].reverse()} reverse speed={26} />
       </div>
+
+      <Chapters />
 
       {/* ── achievements ── */}
       <section id="achievements" className="vs-sec vs-award-sec">
@@ -259,7 +264,7 @@ export default function Explore() {
             <div className="vs-problem-cap"><b>Plastic on the water</b>Seen through the drone's own camera</div>
           </Reveal>
           <div>
-            <Head kicker="The problem" title={<>Plastic is choking <span className="vs-grad">our rivers.</span></>}
+            <Head kicker="The problem" title={<>Why the waste is <span className="vs-grad">so hard to reach.</span></>}
               lead="Bottles and bags drift down rivers every day. Floating plastic is hard to find and harder to collect: today it is done by people in boats, with nets, by eye — slow, tiring and often risky." />
             <div className="vs-pains">
               {[

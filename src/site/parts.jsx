@@ -6,6 +6,7 @@ import { useUser, displayName, logout } from '../lib/auth'
 import { navigate, linkProps, usePath } from './router'
 import { M, NAV, CONTACT } from './content'
 import { openDownloads } from './downloads'
+import { scrollToTop } from './smooth'
 
 export const EASE = [0.16, 1, 0.3, 1]
 
@@ -128,7 +129,7 @@ export function Nav({ active }) {
       <motion.header className={`vs-nav${solid || drawer ? ' solid' : ''}`} initial={{ y: -30, opacity: 0 }} animate={{ y: 0, opacity: 1 }}
         transition={{ duration: 0.9, ease: EASE, delay: 0.15 }}>
         <div className="vs-nav-in">
-          <a className="vs-brand" {...linkProps('/', () => window.scrollTo({ top: 0, behavior: 'smooth' }))} aria-label="VARUNA AI home">
+          <a className="vs-brand" {...linkProps('/', () => scrollToTop())} aria-label="VARUNA AI home">
             <img src={M('icon-192.png')} alt="" />
             <b>VARUNA<span className="vs-grad">AI</span></b>
           </a>
