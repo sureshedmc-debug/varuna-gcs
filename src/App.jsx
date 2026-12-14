@@ -185,7 +185,8 @@ function entered() {
 }
 
 /** The app itself: live system state around the shell. */
-function AppShell({ onLock }) {
+// Exported for the website, which loads it only when the app is opened (site/SiteRoot.jsx).
+export function AppShell({ onLock }) {
   return (
     <ToastProvider>
       <SystemProvider>

@@ -118,7 +118,7 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
-    plugins: [react(), watcherResilience(), droneDirect(target), localDataStore(env), siteOnlyAssets(mode), siteSeo(mode)],
+    plugins: [siteEntry(mode), react(), watcherResilience(), droneDirect(target), localDataStore(env), siteOnlyAssets(mode), siteSeo(mode)],
     // `preview` gets the same proxy as `server`: without it, npm run preview
     // serves the built bundle with no route to the Pi, so a production-shaped
     // smoke test would look broken for the wrong reason.
@@ -155,13 +155,19 @@ export default defineConfig(({ mode }) => {
       // Optimize chunk sizes
       rollupOptions: {
         output: {
-          manualChunks: {
-            'vendor-react': ['react', 'react-dom'],
-            'vendor-animation': ['framer-motion'],
-            'vendor-3d': ['three'],
-            'vendor-ai': ['onnxruntime-web'],
-            'vendor-map': ['leaflet', 'react-leaflet'],
-          }
+          // Matched by package name. The object form let react-dom land in the
+          // map chunk (react-leaflet imports it), so every page that needed React
+          // also downloaded Leaflet.
+          manualChunks(id) {
+            const pkg = id.match(/[\\/]node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)/)?.[1]
+            if (!pkg) return undefined
+            if (pkg === 'react' || pkg === 'react-dom' || pkg === 'scheduler') return 'vendor-react'
+            if (pkg === 'framer-motion' || pkg === 'motion-dom' || pkg === 'motion-utils') return 'vendor-animation'
+            if (pkg === 'three') return 'vendor-3d'
+            if (pkg === 'onnxruntime-web') return 'vendor-ai'
+            if (pkg === 'leaflet' || pkg === 'react-leaflet' || pkg.startsWith('@react-leaflet')) return 'vendor-map'
+            return undefined
+          },
         }
       },
       // Increase chunk size warning limit for AI models
@@ -191,6 +197,20 @@ export default defineConfig(({ mode }) => {
     },
   }
 })
+
+// Site build only: main.jsx's `./App` becomes src/site/SiteRoot.jsx, so the
+// website's first load carries the pages alone and the ground-control app is
+// fetched when someone opens it. The desktop build is untouched.
+function siteEntry(mode) {
+  return {
+    name: 'varuna-site-entry',
+    enforce: 'pre',
+    resolveId(id, importer) {
+      if (mode === 'site' && id === './App' && importer && /[\\/]src[\\/]main\.jsx$/.test(importer)) return path.resolve(path.dirname(importer), 'site/SiteRoot.jsx')
+      return null
+    },
+  }
+}
 
 // The same /local/* store the desktop app's server mounts (electron/localData.cjs):
 // CSV records, the state/river catalog and sign-in. In dev the files go to
@@ -398,6 +418,10 @@ function siteSeo(mode) {
     `<meta name="twitter:title" content="${esc(TITLE)}" />`,
     `<meta name="twitter:description" content="${esc(DESC)}" />`,
     `<meta name="twitter:image" content="${URL_}site/p-poster.jpg" />`,
+    // The site's typeface (General Sans, ITF Free Font License); the desktop app keeps its bundled Inter.
+    '<link rel="preconnect" href="https://api.fontshare.com" crossorigin />',
+    '<link rel="preconnect" href="https://cdn.fontshare.com" crossorigin />',
+    '<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600,700&display=swap" />',
     `<script type="application/ld+json">${jsonLd(ld)}</script>`,
   ].join('\n    ')
   const body = `<noscript>

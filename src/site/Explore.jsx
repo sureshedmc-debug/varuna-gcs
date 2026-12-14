@@ -7,6 +7,9 @@ import { navigate } from './router'
 import { EASE, Icon, LoopVideo, Nav, Footer, Reveal, useActiveSection } from './parts'
 import { M, STEPS, MACHINES, STACK, COMPARE, GALLERY, TEAM, FAQ, AWARD, AWARD_MEDIA, BOAT_REELS, MATCH_CLIP, CONTACT, BOAT_LINKS, BOAT_LINK_VIA, BOAT_PARTS, BOAT_RUN, BOAT_SAFETY, BOAT_CHANGES, BOAT_NEXT, BOAT2 } from './content'
 import Feedback from './Feedback'
+import WaterBackground from './WaterBackground'
+import { Shine, usePhotoReveal } from './scrollFx'
+import { Cursor, DetectOverlay, DroneProgress, Marquee, MissionMap, RiseText, Roll, StepsRail, depth, flatten, useFooterWater, useMagnetic } from './fx'
 import { openDownloads } from './downloads'
 
 const SECTIONS = ['achievements', 'story', 'how', 'boat2', 'water', 'boat', 'tech', 'gallery', 'team', 'feedback']
@@ -43,7 +46,7 @@ function Head({ kicker, title, lead, center }) {
   return (
     <div className={`vs-sec-head${center ? ' center' : ''}`}>
       <Reveal><span className="vs-kicker">{kicker}</span></Reveal>
-      <Reveal delay={0.05}><h2 className="vs-h2">{title}</h2></Reveal>
+      <RiseText className="vs-h2">{title}</RiseText>
       {lead && <Reveal delay={0.1}><p className="vs-lead">{lead}</p></Reveal>}
     </div>
   )
@@ -117,10 +120,16 @@ const FILM = [{ type: 'video', src: 'film', poster: 'p-poster', title: 'VARUNA A
 export default function Explore() {
   const active = useActiveSection(SECTIONS)
   const [view, setView] = useState(null) // { items, index }
+  usePhotoReveal()
+  useMagnetic('.vs-nav-dl, .vs-choice')
+  useFooterWater()
 
   return (
     <>
       <Nav active={active} />
+      <WaterBackground />
+      <Cursor />
+      <DroneProgress />
 
       {/* ── opening ── */}
       <section className="vs-xhero">
@@ -182,10 +191,9 @@ export default function Explore() {
         </div>
       </section>
 
-      <div className="vs-marquee" aria-label="Built with">
-        <div className="vs-marquee-track">
-          {[0, 1].map((k) => STACK.map((s) => <span key={`${k}-${s}`} aria-hidden={k === 1}>{s}</span>))}
-        </div>
+      <div className="vs-marquee vs-marquee2" aria-label="Built with">
+        <Marquee items={STACK} />
+        <Marquee items={[...STACK].reverse()} reverse speed={26} />
       </div>
 
       {/* ── achievements ── */}
@@ -194,22 +202,22 @@ export default function Explore() {
         <div className="vs-wrap">
           <div className="vs-sec-head center">
             <Reveal><span className="vs-kicker gold">Achievements</span></Reveal>
-            <Reveal delay={0.05}><h2 className="vs-h2">First place. <span className="vs-gold">Selected for Skill Expo.</span></h2></Reveal>
+            <RiseText className="vs-h2">First place. <span className="vs-gold">Selected for Skill Expo.</span></RiseText>
             <Reveal delay={0.1}>
               <p className="vs-lead">VARUNA AI won <b>Position I</b> in {AWARD.category} at the {AWARD.event} of the {AWARD.org}, at {AWARD.centre}, and goes on to Skill Expo.</p>
             </Reveal>
           </div>
 
-          <Reveal as="button" type="button" className="vs-award-hero" y={50} onClick={() => setView({ items: AWARD_MEDIA, index: 0 })}
+          <Shine as="button" type="button" className="vs-award-hero" onClick={() => setView({ items: AWARD_MEDIA, index: 0 })}
             aria-label="1st place, on stage: open the photo">
             <img src={M('award-stage-photo.jpg')} alt="Aditya Gautam and Samar Garg on stage with their 1st-place trophies and certificates at DoE Science Centre No. 4" loading="lazy" />
             <span className="vs-award-ribbon"><Icon name="trophy" size={15} stroke={2} /> 1st place · Position I</span>
             <span className="vs-award-hero-cap"><b>On stage at Science Centre No. 4</b><span>Prize-giving · {AWARD.event}</span></span>
             <span className="vs-tile-badge"><Icon name="expand" size={13} /></span>
-          </Reveal>
+          </Shine>
 
           <div className="vs-award-grid">
-            <Reveal className="vs-award-card">
+            <Shine className="vs-award-card" delay={0.08}>
               <div className="vs-medal">
                 <Laurel />
                 <b>1<sup>st</sup></b>
@@ -227,15 +235,15 @@ export default function Explore() {
                 <span className="ic"><Icon name="star" size={18} /></span>
                 <div><b>{AWARD.next}</b><span>The certificate also marks the project as selected for the state level.</span></div>
               </div>
-            </Reveal>
+            </Shine>
             <div className="vs-award-tiles">
               {AWARD_MEDIA.slice(1).map((g, i) => (
-                <Reveal key={g.src} delay={0.06 * i} as="button" type="button" className="vs-tile vs-award-tile"
+                <Shine key={g.src} delay={0.16 + 0.1 * i} as="button" type="button" className="vs-tile vs-award-tile"
                   onClick={() => setView({ items: AWARD_MEDIA, index: i + 1 })} aria-label={`${g.title}: ${g.sub}`}>
                   {g.type === 'img' ? <img src={M(`${g.src}.jpg`)} alt="" loading="lazy" /> : <LoopVideo name={g.src} />}
                   <span className="vs-tile-badge"><Icon name={g.type === 'img' ? 'expand' : 'play'} size={13} /></span>
                   <span className="vs-tile-cap"><b>{g.title}</b><span>{g.sub}</span></span>
-                </Reveal>
+                </Shine>
               ))}
             </div>
           </div>
@@ -247,6 +255,7 @@ export default function Explore() {
         <div className="vs-wrap vs-problem">
           <Reveal className="vs-problem-media">
             <img src={M('p-detect.jpg')} alt="The drone's camera marking a plastic bag floating in water" loading="lazy" />
+            <DetectOverlay box={[722, 138, 912, 342]} label="plastic bag" score={94} />
             <div className="vs-problem-cap"><b>Plastic on the water</b>Seen through the drone's own camera</div>
           </Reveal>
           <div>
@@ -271,6 +280,7 @@ export default function Explore() {
           <Head center kicker="How it works" title={<>Three steps. <span className="vs-grad">Zero hands</span> in the water.</>}
             lead="A drone that sees, an app that thinks and a boat that collects — each one hands the job to the next." />
           <div className="vs-steps">
+            <StepsRail labels={STEPS.map((s) => s.kicker)} />
             {STEPS.map((s) => (
               <div className="vs-step" key={s.n}>
                 <div className="vs-step-txt">
@@ -285,6 +295,7 @@ export default function Explore() {
                     <div className="vs-frame-in">
                       <LoopVideo name={s.video} />
                       <span className="vs-frame-tag">{s.tag}</span>
+                      {s.n === '02' && <MissionMap />}
                     </div>
                   </div>
                 </Reveal>
@@ -308,7 +319,7 @@ export default function Explore() {
             </Reveal>
             <div className="vs-match-txt">
               <Reveal className="vs-b2-stats">
-                {BOAT2.stats.map(([v, k]) => <div key={k}><b>{v}</b><span>{k}</span></div>)}
+                {BOAT2.stats.map(([v, k]) => <div key={k}><Roll value={v} /><span>{k}</span></div>)}
               </Reveal>
               <div className="vs-b2-feats">
                 {BOAT2.features.map(([t, d], i) => (
@@ -326,7 +337,7 @@ export default function Explore() {
                 <p>Like modern robots, the boat learns in simulation first. Its AI captain practises on thousands of virtual ponds, each with its own wind, currents, weed and sensor errors, so what it learns holds up on the real river.</p>
               </Reveal>
               <Reveal delay={0.15} className="vs-match-stats">
-                {BOAT2.simStats.map(([v, k]) => <div key={k}><b className={v === '2,048' ? 'vs-grad' : undefined}>{v}</b><span>{k}</span></div>)}
+                {BOAT2.simStats.map(([v, k]) => <div key={k}><Roll value={v} className={v === '2,048' ? 'vs-grad' : ''} /><span>{k}</span></div>)}
               </Reveal>
             </div>
             <Reveal y={60} style={{ position: 'relative' }}>
@@ -451,7 +462,7 @@ export default function Explore() {
       </section>
 
       {/* ── machines + tech ── */}
-      <section id="tech" className="vs-sec" style={{ background: 'linear-gradient(180deg, transparent, var(--bg2) 20%, var(--bg2) 80%, transparent)' }}>
+      <section id="tech" className="vs-sec" style={{ background: 'linear-gradient(180deg, transparent, rgba(7, 11, 18, 0.55) 20%, rgba(7, 11, 18, 0.55) 80%, transparent)' }}>
         <div className="vs-wrap">
           <Head center kicker="The technology" title={<>Engineered <span className="vs-grad">end to end.</span></>}
             lead="Two vehicles built by hand and one app written from scratch: flight controllers, on-board computers, computer vision and a full ground station." />
@@ -501,7 +512,7 @@ export default function Explore() {
             onClick={() => setView({ items: FILM, index: 0 })} aria-label="Play the VARUNA AI film">
             <img src={M('p-poster.jpg')} alt="" loading="lazy" />
             <span className="vs-film-play"><i><Icon name="play" size={34} /></i></span>
-            <span className="vs-film-cap" style={{ textAlign: 'left' }}><b>Watch the film</b><span>VARUNA AI · AI drone + robot boat cleaning our rivers</span></span>
+            <span className="vs-film-cap" style={{ textAlign: 'left' }}><b>Watch the film</b><span>VARUNA AI · AI drone + AI boat cleaning our rivers</span></span>
           </Reveal>
         </div>
       </section>
@@ -511,7 +522,7 @@ export default function Explore() {
         <div className="vs-wrap vs-team">
           <Head kicker="Who made it" title={<>Made by students, <span className="vs-grad">for every river.</span></>}
             lead={`VARUNA AI was created by ${TEAM.makers.map((p) => p.name).join(" and ")}, students of ${TEAM.school}, for the theme ${TEAM.theme}. The drone, the boat and the VARUNA GCS ground-control app were designed, wired, coded and tested by hand.`} />
-          <Reveal className="vs-team-card">
+          <Reveal className="vs-team-card" onPointerMove={depth} onPointerLeave={flatten}>
             {TEAM.makers.map((p) => (
               <div className="vs-maker" key={p.name}>
                 <span className="vs-maker-av">{p.initials}</span>

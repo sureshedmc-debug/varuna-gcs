@@ -889,3 +889,214 @@ textarea.vs-input { resize: vertical; min-height: 130px; line-height: 1.55; }
   .vs-b2-stats { grid-template-columns: 1fr 1fr; }
   .vs-b2-feats, .vs-b2-pipe { grid-template-columns: 1fr; }
 }
+
+/* ───────── living water behind the home page (WaterBackground.jsx, waterSim.js) ───────── */
+/* .vs is its own stacking layer, so the fixed canvas at z-index -1 sits above the page
+   colour and below every section */
+.vs { isolation: isolate; }
+.vs-water-bg { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; opacity: 0; transition: opacity 1.8s var(--ease); }
+.vs-water-bg.on { opacity: 1; }
+/* the solid bands turn into tinted glass so the river shows through */
+.vs-marquee { background: rgba(7, 11, 18, 0.6); }
+.vs-award-sec { background: linear-gradient(180deg, rgba(7, 11, 18, 0.7), rgba(4, 6, 10, 0.25) 60%, transparent); }
+.vs-foot { background: rgba(7, 11, 18, 0.78); }
+
+/* ───────── achievements rise in 3D with a gold sweep (Shine in scrollFx.jsx) ───────── */
+.vs-rise { position: relative; }
+.vs-award-grid .vs-rise { height: 100%; }
+.vs-award-grid .vs-rise > .vs-award-card, .vs-award-grid .vs-rise > .vs-award-tile { width: 100%; height: 100%; }
+.vs-tilt { transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform 0.6s var(--ease); }
+.vs-sheen { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; border-radius: inherit; }
+/* one diagonal band of gold light, crossing once when the card lands */
+.vs-sheen::before { content: ''; position: absolute; top: -40%; bottom: -40%; left: -70%; width: 45%; transform: skewX(-20deg); opacity: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 236, 170, 0.08) 30%, rgba(255, 242, 196, 0.58) 50%, rgba(255, 236, 170, 0.08) 70%, transparent); }
+.vs-lit .vs-sheen::before { animation: vs-sweep 1.5s cubic-bezier(0.6, 0, 0.2, 1) both; }
+@keyframes vs-sweep { 0% { left: -70%; opacity: 1; } 100% { left: 140%; opacity: 1; } }
+/* the glare that follows the mouse */
+.vs-sheen::after { content: ''; position: absolute; inset: 0; opacity: 0; transition: opacity 0.5s;
+  background: radial-gradient(circle at var(--gx, 50%) var(--gy, 0%), rgba(255, 236, 180, 0.18), transparent 48%); }
+.vs-tilt:hover .vs-sheen::after { opacity: 1; }
+.vs-lit .vs-medal b { animation: vs-medal 1.8s ease-out both; }
+@keyframes vs-medal {
+  0% { filter: drop-shadow(0 8px 30px rgba(245, 196, 81, 0.35)); }
+  35% { filter: drop-shadow(0 0 36px rgba(255, 214, 110, 0.95)); }
+  100% { filter: drop-shadow(0 8px 30px rgba(245, 196, 81, 0.35)); }
+}
+
+/* ───────── photos: curtain wipe, settle from a zoom, soft parallax (usePhotoReveal) ───────── */
+.vs-unveil { clip-path: inset(100% 0 0 0 round 20px); transition: clip-path 1.25s cubic-bezier(0.77, 0, 0.18, 1) var(--d, 0s); }
+.vs-unveil.vs-in { clip-path: inset(0 0 0 0 round 20px); }
+.vs-unveil.vs-unveiled { clip-path: none; }
+.vs-zoom img, .vs-zoom video { scale: 1.32; translate: 0 var(--par, 0%); transition: transform 1s var(--ease), filter 0.6s, scale 1.9s var(--ease) var(--d, 0s); }
+.vs-zoom.vs-in img, .vs-zoom.vs-in video { scale: 1.12; }
+
+/* ───────── motion details (fx.jsx) ───────── */
+/* 1. AI box locking onto the plastic */
+.vs-detect { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; transform: scale(1.04); }
+.vs-detect path { fill: none; stroke: #fbbf24; stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.8)); }
+.vs-detect .vs-detect-cross { stroke-width: 1.5; opacity: 0.8; }
+.vs-detect-fill { fill: rgba(251, 191, 36, 0.07); }
+.vs-detect-box { transform-box: fill-box; transform-origin: center; opacity: 0; }
+.vs-detect.on .vs-detect-box { animation: vs-lock 1.05s cubic-bezier(0.2, 0.9, 0.2, 1) 0.35s both; }
+@keyframes vs-lock { 0% { opacity: 0; transform: scale(2); } 55% { opacity: 1; transform: scale(0.93); } 68% { opacity: 0.35; } 78% { opacity: 1; transform: scale(1.03); } 100% { opacity: 1; transform: scale(1); } }
+.vs-detect-tag { opacity: 0; transition: opacity 0.5s 1.1s; }
+.vs-detect.on .vs-detect-tag { opacity: 1; }
+.vs-detect-tag rect { fill: rgba(4, 6, 10, 0.8); stroke: rgba(251, 191, 36, 0.8); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.vs-detect-tag circle { fill: #fbbf24; animation: vs-blink 1.2s steps(1) infinite; }
+.vs-detect-tag text { fill: #fde68a; font: 700 21px 'JetBrains Mono', ui-monospace, monospace; letter-spacing: 0.02em; }
+@keyframes vs-blink { 50% { opacity: 0.2; } }
+
+/* 2. the rail beside How it works, and step numbers that fill with colour */
+.vs-steps { position: relative; }
+.vs-rail { position: absolute; left: calc(var(--gut) * -0.5); top: 0; bottom: 0; width: 2px; pointer-events: none; }
+.vs-rail-line, .vs-rail-fill { position: absolute; inset: 0; border-radius: 2px; }
+.vs-rail-line { background: rgba(255, 255, 255, 0.08); }
+.vs-rail-fill { background: linear-gradient(180deg, #67e8f9, #a78bfa); transform-origin: 50% 0; transform: scaleY(0); box-shadow: 0 0 14px rgba(103, 232, 249, 0.6); }
+.vs-rail-node { position: absolute; left: 1px; width: 0; height: 0; }
+.vs-rail-node i { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border-radius: 50%; background: var(--bg); border: 2px solid rgba(255, 255, 255, 0.22); transition: all 0.5s var(--ease); }
+.vs-rail-node.on i { background: #67e8f9; border-color: #67e8f9; box-shadow: 0 0 0 6px rgba(103, 232, 249, 0.14), 0 0 20px rgba(103, 232, 249, 0.85); }
+.vs-rail-node em { position: absolute; right: 14px; top: 0; transform: translateY(-50%) rotate(180deg); writing-mode: vertical-rl; font: 600 10px/1 'JetBrains Mono', monospace; letter-spacing: 0.24em; text-transform: uppercase; font-style: normal; color: var(--ink3); transition: color 0.5s; white-space: nowrap; }
+.vs-rail-node.on em { color: #67e8f9; }
+@media (max-width: 1080px) { .vs-rail { display: none; } }
+.vs-step-n { background: var(--grad) 50% 100% / 100% 0% no-repeat; -webkit-background-clip: text; background-clip: text; transition: background-size 1.3s var(--ease), -webkit-text-stroke-color 1s, filter 1s; }
+.vs-step-on .vs-step-n { background-size: 100% 100%; -webkit-text-stroke-color: rgba(103, 232, 249, 0.5); filter: drop-shadow(0 0 26px rgba(103, 232, 249, 0.3)); }
+
+/* 3. mission map on the Locate step */
+.vs-map { position: absolute; right: 14px; bottom: 14px; width: min(46%, 240px); z-index: 2; padding: 8px 8px 7px; border-radius: 14px;
+  background: rgba(4, 8, 14, 0.78); border: 1px solid rgba(103, 232, 249, 0.28); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45); opacity: 0; transform: translateY(14px) scale(0.96); transition: opacity 0.8s var(--ease), transform 0.8s var(--ease); }
+.vs-map.on { opacity: 1; transform: none; }
+.vs-map svg { display: block; width: 100%; height: auto; border-radius: 8px; background: rgba(3, 12, 18, 0.8); }
+.vs-map-river { fill: none; stroke: rgba(45, 212, 191, 0.16); stroke-width: 22; stroke-linecap: round; }
+.vs-map-route { fill: none; stroke: #67e8f9; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; filter: drop-shadow(0 0 3px rgba(103, 232, 249, 0.9)); }
+.vs-map.on .vs-map-route { stroke-dashoffset: 0; transition: stroke-dashoffset 4.6s cubic-bezier(0.45, 0, 0.25, 1); }
+.vs-map-pin { opacity: 0; transition: opacity 0.4s calc(0.3s + var(--i) * 0.35s); }
+.vs-map.on .vs-map-pin { opacity: 1; }
+.vs-map-pin .dot { fill: #fbbf24; }
+.vs-map-pin .ring { fill: none; stroke: #fbbf24; stroke-width: 1.2; transform-box: fill-box; transform-origin: center; }
+.vs-map.on .vs-map-pin .ring { animation: vs-pin 2s ease-out calc(var(--i) * 0.35s) infinite; }
+@keyframes vs-pin { 0% { transform: scale(0.4); opacity: 1; } 100% { transform: scale(2.2); opacity: 0; } }
+.vs-map-boat circle { fill: #fff; stroke: #67e8f9; stroke-width: 2; }
+.vs-map-boat { opacity: 0; transition: opacity 0.3s 0.2s; }
+.vs-map.on .vs-map-boat { opacity: 1; }
+.vs-map-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; margin-top: 6px; font: 600 9.5px/1.2 'JetBrains Mono', monospace; color: var(--ink2); white-space: nowrap; }
+.vs-map-foot b { color: #67e8f9; font-weight: 700; }
+@media (max-width: 640px) { .vs-map { width: 48%; right: 8px; bottom: 8px; padding: 5px; } .vs-map-foot span { display: none; } }
+
+/* 4. headline words rise from a mask */
+.vs-word { display: inline-block; overflow: hidden; vertical-align: top; padding: 0.06em 0.03em 0.14em; margin: -0.06em -0.03em -0.14em; }
+.vs-word-in { display: inline-block; transform-origin: 0 100%; }
+
+/* 5. odometer numbers */
+.vs-roll { white-space: nowrap; }
+.vs-roll-d { display: inline-block; height: 1.15em; line-height: 1.15em; overflow: hidden; vertical-align: bottom; }
+.vs-roll-d > span { display: flex; flex-direction: column; transition: transform 1.9s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--i) * 90ms); }
+.vs-roll.on .vs-roll-d > span { transform: translateY(calc(var(--n) * -1.15em)); }
+.vs-roll-d i { display: block; height: 1.15em; font-style: normal; }
+.vs-b2-stats .vs-roll span, .vs-match-stats .vs-roll span { font-size: inherit; color: inherit; }
+.vs-roll-c { display: inline-block; line-height: 1.15em; vertical-align: bottom; white-space: pre; }
+.vs-roll.vs-grad { background: none; color: inherit; }
+.vs-roll.vs-grad i, .vs-roll.vs-grad .vs-roll-c { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* 6. a soft ring over photos and videos; the normal pointer stays */
+.vs-cursor { position: fixed; inset: 0; z-index: 120; pointer-events: none; }
+.vs-cur-ring { position: absolute; left: 0; top: 0; width: 84px; height: 84px; margin: -42px 0 0 -42px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(4, 6, 10, 0.5); border: 1px solid rgba(103, 232, 249, 0.7); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  opacity: 0; scale: 0.4; transition: opacity 0.35s var(--ease), scale 0.45s var(--ease); }
+.vs-cursor:is([data-mode='view'], [data-mode='play']) .vs-cur-ring { opacity: 1; scale: 1; }
+.vs-cur-label { font: 600 11px/1 'General Sans', Inter, system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; font-style: normal; color: #fff; }
+
+/* 7. magnetic buttons with a light sweep */
+.vs-nav-dl.vs-mag { position: relative; overflow: hidden; transition: transform 0.3s var(--ease), box-shadow 0.3s, translate 0.35s var(--ease); }
+.vs-choice.vs-mag { transition: transform 0.5s var(--ease), border-color 0.4s, box-shadow 0.5s var(--ease), translate 0.35s var(--ease); }
+.vs-nav-dl.vs-mag::after { content: ''; position: absolute; top: -20%; bottom: -20%; left: -60%; width: 40%; pointer-events: none; transform: skewX(-20deg);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent); opacity: 0; }
+.vs-nav-dl.vs-mag:hover::after { animation: vs-btnsweep 0.9s var(--ease); }
+@keyframes vs-btnsweep { 0% { left: -60%; opacity: 1; } 100% { left: 130%; opacity: 1; } }
+
+/* 8. two rows of the tech strip */
+.vs-marquee2 { display: grid; gap: 12px; padding: 18px 0; }
+.vs-marquee2 .vs-marquee-track { animation: none; will-change: transform; }
+.vs-marquee2 .vs-marquee-track + .vs-marquee-track span { font-size: 13px; color: rgba(236, 242, 250, 0.3); }
+
+/* 9. gallery: the photo you point at comes forward, the rest fall back */
+@media (hover: hover) and (pointer: fine) {
+  .vs-gallery .vs-tile { transition: clip-path 1.25s cubic-bezier(0.77, 0, 0.18, 1) var(--d, 0s), scale 0.6s var(--ease), filter 0.6s, box-shadow 0.6s, border-color 0.4s; }
+  .vs-gallery:has(.vs-tile:hover) .vs-tile:not(:hover) { filter: saturate(0.45) brightness(0.55); scale: 0.97; }
+  .vs-gallery .vs-tile:hover { scale: 1.035; z-index: 2; border-color: rgba(103, 232, 249, 0.5); box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55); }
+}
+@media (max-width: 760px) {
+  .vs-gallery { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 10px; margin-left: calc(var(--gut) * -1); margin-right: calc(var(--gut) * -1);
+    padding: 0 var(--gut) 8px; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .vs-gallery::-webkit-scrollbar { display: none; }
+  .vs-gallery .vs-tile { flex: 0 0 80%; height: 340px; scroll-snap-align: center; }
+}
+
+/* 10. team card with depth, names typing in */
+.vs-team-card .vs-maker-av { translate: calc(var(--px, 0) * 10px) calc(var(--py, 0) * 10px); transition: translate 0.5s var(--ease); }
+.vs-team-card .vs-team-facts { translate: calc(var(--px, 0) * -5px) calc(var(--py, 0) * -5px); transition: translate 0.6s var(--ease); }
+.vs-team-card::before { translate: calc(var(--px, 0) * 30px) calc(var(--py, 0) * 30px); transition: translate 0.9s var(--ease); }
+
+/* 11. water filling the footer wordmark */
+.vs-foot-big.vs-water-text { color: transparent; -webkit-text-stroke: 1.5px rgba(103, 232, 249, 0.3); opacity: 1;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='30' viewBox='0 0 260 30'%3E%3Cpath d='M0 15 Q32.5 3 65 15 T130 15 T195 15 T260 15 V30 H0Z' fill='%2367e8f9' fill-opacity='0.55'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='30' viewBox='0 0 200 30'%3E%3Cpath d='M0 15 Q25 5 50 15 T100 15 T150 15 T200 15 V30 H0Z' fill='%2322d3ee'/%3E%3C/svg%3E"),
+    linear-gradient(to top, #0e7490, #22d3ee var(--lvl, 0px), transparent var(--lvl, 0px));
+  background-repeat: repeat-x, repeat-x, no-repeat;
+  background-size: 260px 30px, 200px 30px, 100% 100%;
+  background-position: left var(--wx2, 0px) bottom calc(var(--lvl, 0px) - 6px), left var(--wx, 0px) bottom calc(var(--lvl, 0px) - 1px), 0 0;
+  -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 0 30px rgba(34, 211, 238, 0.18)); }
+
+/* 12. a drone flying down the side shows how far you've read */
+.vs-dprog { position: fixed; right: 22px; top: 50%; width: 30px; height: 44vh; transform: translateY(-50%); z-index: 55; pointer-events: none; opacity: 0; transition: opacity 0.6s; }
+.vs-dprog.show { opacity: 1; }
+.vs-dprog-line, .vs-dprog-fill { position: absolute; left: 50%; top: 0; width: 1px; margin-left: -0.5px; }
+.vs-dprog-line { bottom: 0; background: rgba(255, 255, 255, 0.12); }
+.vs-dprog-fill { height: calc(var(--p, 0) * 100%); background: linear-gradient(180deg, rgba(103, 232, 249, 0), #67e8f9); }
+.vs-dprog-drone { position: absolute; left: 50%; top: calc(var(--p, 0) * 100%); width: 28px; height: 28px; margin: -14px 0 0 -14px; overflow: visible; filter: drop-shadow(0 0 8px rgba(103, 232, 249, 0.75)); }
+.vs-dprog-drone path { stroke: #cbd5e1; stroke-width: 2.2; stroke-linecap: round; }
+.vs-dprog-drone rect { fill: #e2e8f0; }
+.vs-dprog-drone .rotor { fill: rgba(103, 232, 249, 0.2); stroke: #67e8f9; stroke-width: 1; stroke-dasharray: 5 3; transform-box: fill-box; transform-origin: center; animation: vs-rotor 0.35s linear infinite; }
+@keyframes vs-rotor { to { transform: rotate(360deg); } }
+@media (max-width: 1080px), (hover: none) { .vs-dprog { display: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .vs-dprog-drone .rotor { animation: none; }
+  .vs-detect *, .vs-map * { animation: none !important; transition: none !important; }
+  .vs-detect .vs-detect-box, .vs-detect .vs-detect-tag { opacity: 1; }
+}
+
+/* ───────── polish: one typeface, a strict scale, one photo grade, more air ───────── */
+/* Type: General Sans everywhere on the site (JetBrains Mono stays for data
+   labels). Display sizes sit at 600 with measured tracking: heavy 900 black
+   reads loud; a lighter, tighter cut reads confident. */
+.vs, .vs-sheet { font-family: 'General Sans', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; }
+.vs { font-kerning: normal; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
+.vs-display { font-weight: 600; letter-spacing: -0.045em; line-height: 0.92; }
+.vs-h2 { font-weight: 600; letter-spacing: -0.038em; line-height: 1.02; }
+.vs-step-n, .vs-medal b, .vs-foot-big { font-weight: 600; letter-spacing: -0.05em; }
+.vs-step h3, .vs-machine-body h3 { font-weight: 600; letter-spacing: -0.02em; }
+.vs-maker-av, .vs-dl-head h2, .vs-dlbtn .t b { font-weight: 600; }
+.vs-maker-av { flex-shrink: 0; }
+.vs-contact-call b, .vs .vs-contact-call .num { font-weight: 600; letter-spacing: -0.025em; }
+.vs-lead { line-height: 1.6; max-width: 62ch; }
+.vs p { text-wrap: pretty; }
+.vs-h2, .vs-display { text-wrap: balance; }
+
+/* Space: sections breathe more. */
+.vs-sec { padding: clamp(110px, 15vw, 220px) 0; }
+
+/* One grade for every photo and video: slightly cooler, calmer colour and a
+   touch more contrast, so footage from different phones reads as one shoot. */
+.vs :is(.vs-tile, .vs-frame-in, .vs-reel-in, .vs-problem-media, .vs-award-hero, .vs-award-tile) :is(img, video) {
+  filter: saturate(0.82) contrast(1.08) brightness(0.95);
+}
+.vs-film img { filter: saturate(0.82) contrast(1.08) brightness(0.72); }
+.vs-film:hover img { filter: saturate(0.82) contrast(1.08) brightness(0.6); }
+.vs-tile::after {
+  background: linear-gradient(180deg, transparent 50%, rgba(4, 6, 10, 0.85)), linear-gradient(rgba(10, 34, 56, 0.2), rgba(10, 34, 56, 0.2));
+}
+.vs-reel-in::after {
+  background: linear-gradient(180deg, rgba(4, 6, 10, 0.3), transparent 22%, transparent 55%, rgba(4, 6, 10, 0.9)), linear-gradient(rgba(10, 34, 56, 0.16), rgba(10, 34, 56, 0.16));
+}
