@@ -4422,14 +4422,20 @@ function runRiver() {
   // plastic bottles drop onto the river and Nirmal Dhara Jalyan collects them. ----
   const ray=new T.Raycaster(), ndc=new T.Vector2(), hitP=new T.Vector3(), water=new T.Plane(new T.Vector3(0,1,0),0)
   const tmpV=new T.Vector3(), footV=new T.Vector3()
-  const pointer={x:.62,y:.34,has:false,water:null}
+  const pointer={x:.62,y:.34,has:false,water:null,until:0}
   const wave=(x,z,t)=>.020*Math.sin(2.7*z+1.4*x-2.1*t)+.013*Math.sin(3.4*z-2.6*x-2.3*t)+.009*Math.sin(6.8*z+.95*x-3.6*t)+.006*Math.sin(11*z-4*x-5.1*t)
   const env=lit.texture
-  const plastic=[
+  // no transmission: its extra render pass turns the river black on some GPUs
+  const light=true
+  const plastic=(light?[
+    new T.MeshPhysicalMaterial({color:0xd9eeff,roughness:.1,metalness:0,transparent:true,opacity:.78,clearcoat:1,envMap:env,envMapIntensity:1.4}),
+    new T.MeshPhysicalMaterial({color:0xa9e6cc,roughness:.12,metalness:0,transparent:true,opacity:.8,clearcoat:1,envMap:env,envMapIntensity:1.4}),
+    new T.MeshPhysicalMaterial({color:0xf4f8fa,roughness:.16,metalness:0,transparent:true,opacity:.88,clearcoat:1,envMap:env,envMapIntensity:1.3})
+  ]:[
     new T.MeshPhysicalMaterial({color:0xcfe9ff,roughness:.08,metalness:0,transmission:.55,thickness:.2,transparent:true,opacity:.82,clearcoat:1,envMap:env,envMapIntensity:1.3}),
     new T.MeshPhysicalMaterial({color:0x9fe0c4,roughness:.1,metalness:0,transmission:.45,thickness:.2,transparent:true,opacity:.84,clearcoat:1,envMap:env,envMapIntensity:1.3}),
     new T.MeshPhysicalMaterial({color:0xf2f6f8,roughness:.14,metalness:0,transmission:.35,thickness:.2,transparent:true,opacity:.9,clearcoat:1,envMap:env,envMapIntensity:1.2})
-  ]
+  ])
   const caps=[0x1f6fe0,0xe23b2e,0x22a35a,0xf2f2f2].map(c=>new T.MeshStandardMaterial({color:c,roughness:.38,envMap:env}))
   const labels=[0xe8382f,0x1d64d8,0x26a95b,0xf2b632].map(c=>new T.MeshStandardMaterial({color:c,roughness:.55,envMap:env}))
   const bodyGeo=new T.CylinderGeometry(.13,.13,.46,22), shoulderGeo=new T.CylinderGeometry(.055,.13,.13,22),
@@ -4476,16 +4482,19 @@ function runRiver() {
     bottles.push(b)
     return b
   }
+  const band=()=>{const l=uniforms.line.value;return narrow?[l+.075,l+.15]:[.69,.84]}
+  const inBand=()=>{const [a,b]=band();return a+Math.random()*(b-a)}
   function dropAt(u,v){
     const line=uniforms.line.value
     let p=toWater(u,Math.max(v,line+.05))
-    for(let i=0;i<6&&!inRiver(p);i++) p=toWater(Math.min(.85,Math.max(.18,u+(Math.random()-.5)*.2)),.69+Math.random()*.15)
+    for(let i=0;i<6&&!inRiver(p);i++) p=toWater(Math.min(.85,Math.max(.18,u+(Math.random()-.5)*.2)),inBand())
     if(!inRiver(p)) return null
     return addBottle(p,5.5+Math.random()*2)
   }
   function seedBottles(){
-    for(const [u,v] of [[.34,.74],[.72,.71],[.56,.79]]){
-      const p=toWater(u,v)
+    const [a,b]=band()
+    for(const [u,k] of [[.34,.6],[.72,.4],[.56,.85]]){
+      const p=toWater(u,a+k*(b-a))
       if(inRiver(p)) addBottle(p,0)
     }
   }
@@ -4564,8 +4573,15 @@ function runRiver() {
     const t=(L.t+=dt)
     const line=uniforms.line.value
     // the S500 eases after the cursor and banks into the move
-    const tx=pointer.has?Math.min(.86,Math.max(.14,pointer.x)):.471+.07*Math.sin(t*.21)
-    const ty=pointer.has?Math.min(.44,Math.max(.16,pointer.y)):.359+.025*Math.sin(t*.29)
+    if(pointer.until&&performance.now()>pointer.until){pointer.has=false; pointer.until=0}
+    const top=narrow?.1:.16, low=narrow?line-.09:.44
+    let sx,sy
+    if(pointer.has){sx=pointer.x; sy=pointer.y}
+    else if(L.target){tmpV.copy(L.target.m.position).project(cam); sx=(tmpV.x+1)/2+.05*Math.sin(t*.5); sy=(1-tmpV.y)/2-(narrow?.2:.3)}
+    else {sx=.5+.13*Math.sin(t*.21); sy=(narrow?.2:.33)+.03*Math.sin(t*.29)}
+    sx=Math.min(narrow?.8:.86,Math.max(narrow?.2:.14,sx)); sy=Math.min(low,Math.max(top,sy))
+    // back from screen position to the opening's flight parameters
+    const tx=narrow?sx-.029:sx, ty=narrow?.35+(sy-.222)/.46:sy
     L.vx+=((tx-L.px)*7-L.vx*4.4)*dt
     L.vy+=((ty-L.py)*7-L.vy*4.4)*dt
     L.px+=L.vx*dt
@@ -4578,7 +4594,7 @@ function runRiver() {
     const afloat=bottles.filter(b=>b.state==='float'||b.state==='fall').length
     if(L.nextDrop<=0){
       L.nextDrop=2.4+Math.random()*2.2
-      if(afloat<4) dropAt(.2+Math.random()*.62,.69+Math.random()*.15)
+      if(afloat<4) dropAt(.2+Math.random()*.62,inBand())
     }
     pointer.water=pointer.has&&pointer.y>line+.02?toWater(pointer.x,pointer.y):null
     if(pointer.water&&!inRiver(pointer.water)) pointer.water=null
@@ -4600,7 +4616,7 @@ function runRiver() {
     const dx=gx-L.bx, dz=gz-L.bz, dist=Math.hypot(dx,dz)
     let diff=Math.atan2(dx,dz)-L.dir
     diff=Math.atan2(Math.sin(diff),Math.cos(diff))
-    const turn=.8*dt
+    const turn=(narrow?1.1:.8)*dt
     if(dist>1.2) L.dir+=Math.max(-turn,Math.min(turn,diff))
     const cruise=L.target?3.8:dist>5?2.6:0
     const goal=Math.min(cruise,dist*.8)*(1-.6*Math.min(1,Math.abs(diff)/1.3))
@@ -4658,7 +4674,7 @@ function runRiver() {
     L=null
     lock.style.opacity=0
   }
-  function setPointer(x,y,has){pointer.x=x; pointer.y=y; pointer.has=has}
+  function setPointer(x,y,has,hold){pointer.x=x; pointer.y=y; pointer.has=has; pointer.until=hold?performance.now()+hold:0}
   function drop(x,y){if(L) return dropAt(x,y)}
 
   measure()
@@ -4818,11 +4834,12 @@ document.addEventListener('click',event=>{
 for(const item of document.querySelectorAll('.people i'))item.style.backgroundImage='url('+find('#team').src+')'
 // the cursor steers the drone; a click on the river drops in another bottle
 const heroPoint=e=>{const r=find('#river')?.getBoundingClientRect()||hero.getBoundingClientRect();return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]}
-hero.addEventListener('pointermove',e=>{if(!player?.setPointer)return;const [x,y]=heroPoint(e);player.setPointer(x,y,true)})
-hero.addEventListener('pointerleave',()=>player?.setPointer?.(.62,.34,false))
+hero.addEventListener('pointermove',e=>{if(!player?.setPointer)return;const [x,y]=heroPoint(e);player.setPointer(x,y,true,e.pointerType==='mouse'?0:3500)})
+hero.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')player?.setPointer?.(.62,.34,false)})
 hero.addEventListener('pointerdown',e=>{
   if(!player?.drop||e.button>0||e.target.closest('button,a,dialog,.copy,.features,header,.playback'))return
   const [x,y]=heroPoint(e)
+  if(e.pointerType!=='mouse')player.setPointer?.(x,y,true,3500)
   player.drop(x,y)
 })
 const resize=()=>{if(player){player.measure();player.draw(elapsed,0)}}
