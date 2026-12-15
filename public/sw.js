@@ -3,10 +3,10 @@
 // app shell opens instead of the browser's error page. Everything else (the
 // drone and boat backends, sign-in, video, WebSockets) goes straight to the
 // network untouched.
-const SHELL = 'varuna-shell-v1'
+const SHELL = 'varuna-shell-v2'
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(SHELL).then((c) => c.add('/index.html')).then(() => self.skipWaiting()))
+  event.waitUntil(caches.open(SHELL).then((c) => c.add('/spa.html')).then(() => self.skipWaiting()))
 })
 
 self.addEventListener('activate', (event) => {
@@ -25,10 +25,10 @@ self.addEventListener('fetch', (event) => {
       .then((res) => {
         if (res.ok) {
           const copy = res.clone()
-          caches.open(SHELL).then((c) => c.put('/index.html', copy))
+          caches.open(SHELL).then((c) => c.put(new URL(req.url).pathname === '/' ? '/index.html' : '/spa.html', copy))
         }
         return res
       })
-      .catch(() => caches.match('/index.html')),
+      .catch(() => caches.match(new URL(req.url).pathname === '/' ? '/index.html' : '/spa.html')),
   )
 })

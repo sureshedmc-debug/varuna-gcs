@@ -2,13 +2,13 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "installCommand": "ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund",
-  "buildCommand": "npm run build -- --mode site && npm run check:clean",
+  "buildCommand": "npm run build -- --mode site && node scripts/home-page.mjs && npm run check:clean",
   "outputDirectory": "dist",
   "rewrites": [
     { "source": "/local/:path*", "destination": "https://varuna-gcs-api.onrender.com/local/:path*" },
     { "source": "/site/feedback", "destination": "https://varuna-gcs-api.onrender.com/site/feedback" },
     { "source": "/about", "destination": "/about/index.html" },
-    { "source": "/((?!.*\\.[A-Za-z0-9]+$).*)", "destination": "/index.html" }
+    { "source": "/((?!.*\\.[A-Za-z0-9]+$).*)", "destination": "/spa.html" }
   ],
   "headers": [
     {

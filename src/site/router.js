@@ -20,6 +20,8 @@ export function usePath() {
 /** Go to `to` ("/explore#team" scrolls to the team section once it is drawn). */
 export function navigate(to, { replace = false } = {}) {
   const url = new URL(to, window.location.origin)
+  // the homepage is its own page (home/index.html), not part of this app
+  if (import.meta.env.PROD && url.pathname === '/') { window.location.assign(url); return }
   const same = url.pathname === window.location.pathname
   if (replace) window.history.replaceState(null, '', url)
   else window.history.pushState(null, '', url)
