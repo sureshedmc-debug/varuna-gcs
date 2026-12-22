@@ -1,4 +1,4 @@
-# Summit Run
+# Ember Pass
 
 A mountain-road driving game for the browser with a 911 GT3 RS (992) modelled in Blender. Three.js r180 and WebGL2, plain ES modules, no build step. An unofficial fan project, not affiliated with Porsche.
 
@@ -10,7 +10,7 @@ The page loads modules, so serve the folder over HTTP:
 
 For one file that opens by double-click and works offline:
 
-    node tools/single.mjs            # writes dist/summit-run.html (8.5 MB)
+    node tools/single.mjs            # writes dist/ember-pass.html (8.5 MB)
 
 ## Controls
 

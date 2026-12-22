@@ -1,4 +1,4 @@
-"""SUMMIT RUN - 992 GT3 RS style car, built from scratch in Blender (bpy 5.x, headless).
+"""EMBER PASS - 992 GT3 RS style car, built from scratch in Blender (bpy 5.x, headless).
    python build_car.py --out DIR [--render] [--export]
 Blender axes: +X right, +Y forward, +Z up, origin on the ground at mid-wheelbase. Units: metres."""
 import bpy, bmesh, sys, math, numpy as np, os, json, struct
