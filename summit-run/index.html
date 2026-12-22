@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Summit Run</title>
+<meta name="claude:search" content="A playable 3D driving game on a Japanese-style mountain pass. The player drives a white 911 GT3 RS round a 4.3 km loop with hairpins, a red bridge, a tunnel and a viewpoint, freely or against the clock with a ghost car. It has cockpit and chase cameras, a photo mode, and keyboard, touch and gamepad controls. Early morning light, wet asphalt, cedar forest. Racing game, touge, time attack, car simulator.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<link rel="stylesheet" href="vendor/fonts.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="Summit Run game view"></canvas>
+<div id="fade"></div>
+
+<div id="load" role="status"><b>Summit Run</b><div class="bar"><i id="loadbar"></i></div><span id="loadtxt">Loading the car</span></div>
+<div id="fatal" hidden><h2>The mountain could not load</h2><p id="fataltxt"></p><button id="retry">Try again</button></div>
+
+<section id="title" hidden>
+  <h1>SUMMIT RUN</h1><h2>911 GT3 RS</h2>
+  <nav><button id="b-start" class="hot">START ENGINE</button><button id="b-free">FREE DRIVE</button><button id="b-trial">TIME TRIAL</button><button id="b-set">SETTINGS</button></nav>
+</section>
+
+<div id="hud" hidden>
+  <div id="timer"><b id="t-main">0:00.000</b><span id="t-best"></span><span id="t-cp"></span></div>
+  <canvas id="map" width="300" height="300" aria-label="Minimap"></canvas>
+  <div id="dash"><div class="row"><span id="gear">1</span><span class="spd"><b id="spd">0</b><small>km/h</small></span></div><div id="rev"><i></i></div><div class="lamps"><span id="l-drs">DRS</span><span id="l-abs">ABS</span><span id="l-tc">TC</span><span id="l-psm">PSM</span><span id="l-man">Manual</span><span id="l-lit">Lights</span></div></div>
+</div>
+<div id="touch" hidden>
+  <div class="t-steer" aria-label="Steering, drag left or right"><div class="t-rail"></div><div class="t-knob"></div></div>
+  <button class="t-hand" aria-label="Handbrake">Hand&shy;brake</button><button class="t-brake" aria-label="Brake">Brake</button><button class="t-gas" aria-label="Accelerate">Gas</button>
+  <div class="t-top"><button data-act="pause">Pause</button><button data-act="camera">Camera</button><button data-act="recover">Recover</button><button data-act="drs">DRS</button></div>
+</div>
+<div id="big" aria-live="polite"></div><div id="toast" role="status" aria-live="polite"></div>
+<button id="skip" hidden>Skip</button>
+
+<div id="panel" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="p-title"><header><h2 id="p-title"></h2><button id="p-close" aria-label="Close">Close</button></header><div id="p-body"></div></div></div>
+
+<div id="photo" hidden>
+  <div class="ph"><label>Exposure<input id="ph-ex" type="range" min="-1.5" max="1.5" step=".05" value="0"></label><label>Depth of field<input id="ph-dof" type="range" min="0" max="1" step=".02" value="0"></label><label>Zoom<input id="ph-zoom" type="range" min="12" max="90" step="1" value="50"></label>
+  <div class="row"><button id="ph-shot" class="hot">Take photo</button><button id="ph-hide">Hide controls</button><button id="ph-exit">Back to driving</button></div>
+  <p>Drag to look, scroll or pinch to zoom. W A S D moves, Q and E go down and up. On touch, drag two fingers to move.</p></div>
+</div>
+<div id="shot" hidden><img alt="Your photo"><p>Right-click the picture, or press and hold it, to save.</p><button id="shot-x">Close</button></div>
+<pre id="diag" hidden></pre>
+<script>
+window.__fail=function(m){var f=document.getElementById('fatal');document.getElementById('load').hidden=true;f.hidden=false;document.getElementById('fataltxt').textContent=m;};
+document.getElementById('retry').onclick=function(){location.reload();};
+</script>
+<script type="module" src="src/main.js" onerror="__fail('Part of the game did not download. Check your connection, then try again.')"></script>
+</body>
+</html>

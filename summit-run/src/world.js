@@ -5,6 +5,8 @@ import {HALF,WATER,BAR,fbm,noise} from './track.js';
 import * as X from './tex.js';
 const clamp=(v,a,b)=>v<a?a:v>b?b:v,mix=(a,b,t)=>a+(b-a)*t,sm=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
 const V=(x,y,z)=>new T.Vector3(x,y,z);
+// Cancelled or degenerate faces leave zero-length normals, which would shade as NaN.
+const normals=g=>{g.computeVertexNormals();const n=g.attributes.normal;for(let i=0;i<n.count;i++)if(Math.abs(n.getX(i))+Math.abs(n.getY(i))+Math.abs(n.getZ(i))<.01)n.setXYZ(i,0,1,0);return g;};
 /** Growable geometry; strips share vertices so normals come out smooth. */
 class Geo{constructor(ex={}){this.p=[];this.u=[];this.c=[];this.i=[];this.ex=ex;for(const k in ex)this['_'+k]=[];}
   v(x,y,z,u=0,v=0,c=[1,1,1],e){const n=this.p.length/3;this.p.push(x,y,z);this.u.push(u,v);this.c.push(c[0],c[1],c[2]);for(const k in this.ex)this['_'+k].push(...(e?e[k]:Array(this.ex[k]).fill(0)));return n;}
@@ -12,7 +14,7 @@ class Geo{constructor(ex={}){this.p=[];this.u=[];this.c=[];this.i=[];this.ex=ex;
   box(x,y,z,w,h,d,c,yaw=0){const cs=Math.cos(yaw),sn=Math.sin(yaw),P=(a,b,e)=>[x+a*cs+e*sn,y+b,z-a*sn+e*cs];const f=(A,B,C,D,uw,uh)=>{const k=[A,B,C,D].map((q,i)=>this.v(...P(...q),[0,uw,uw,0][i],[0,0,uh,uh][i],c));this.q(...k);};w/=2;h/=2;d/=2;
     f([-w,-h,d],[w,-h,d],[w,h,d],[-w,h,d],w,h);f([w,-h,-d],[-w,-h,-d],[-w,h,-d],[w,h,-d],w,h);f([w,-h,d],[w,-h,-d],[w,h,-d],[w,h,d],d,h);f([-w,-h,-d],[-w,-h,d],[-w,h,d],[-w,h,-d],d,h);f([-w,h,d],[w,h,d],[w,h,-d],[-w,h,-d],w,d);f([-w,-h,-d],[w,-h,-d],[w,-h,d],[-w,-h,d],w,d);}
   cyl(a,b,r0,r1,n,c){const d=V(b[0]-a[0],b[1]-a[1],b[2]-a[2]),L=d.length();d.normalize();const s=Math.abs(d.y)>.9?V(1,0,0):V(0,1,0),u=s.clone().cross(d).normalize(),w=d.clone().cross(u);const R=[];for(let e=0;e<2;e++)for(let k=0;k<=n;k++){const t=k/n*6.28318,r=e?r1:r0,o=e?b:a,cx=Math.cos(t)*r,sx=Math.sin(t)*r;R.push(this.v(o[0]+u.x*cx+w.x*sx,o[1]+u.y*cx+w.y*sx,o[2]+u.z*cx+w.z*sx,k/n*2,e*L*.5,c));}for(let k=0;k<n;k++)this.q(R[k],R[k+1],R[n+2+k],R[n+1+k]);}
-  build(){const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(this.p,3));g.setAttribute('uv',new T.Float32BufferAttribute(this.u,2));g.setAttribute('color',new T.Float32BufferAttribute(this.c,3));for(const k in this.ex)g.setAttribute(k,new T.Float32BufferAttribute(this['_'+k],this.ex[k]));g.setIndex(this.p.length/3>65535?new T.Uint32BufferAttribute(this.i,1):new T.Uint16BufferAttribute(this.i,1));g.computeVertexNormals();g.computeBoundingSphere();return g;}}
+  build(){const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(this.p,3));g.setAttribute('uv',new T.Float32BufferAttribute(this.u,2));g.setAttribute('color',new T.Float32BufferAttribute(this.c,3));for(const k in this.ex)g.setAttribute(k,new T.Float32BufferAttribute(this['_'+k],this.ex[k]));g.setIndex(this.p.length/3>65535?new T.Uint32BufferAttribute(this.i,1):new T.Uint16BufferAttribute(this.i,1));normals(g);g.computeBoundingSphere();return g;}}
 
 export class World{
   constructor(scene,track,r){this.scene=scene;this.t=track;this.r=r;this.g=new T.Group();scene.add(this.g);this.dyn=[];this.lodC=V(1e9,0,0);this.density=1;this.nearR=95;}
@@ -33,7 +35,7 @@ export class World{
       const dens=.93-.55*sm(.05,.42,fbm(px/75+9,pz/75,3))-(sl>.85?.35:0)-(h<WATER+4?.3:0);if(q>dens)continue;
       const zone=fbm(px/120+40,pz/120-7,3);let sp=zone>.10?2:zone<-.13?1:0;if(q2<.10)sp=(sp+1)%3;if(d<12&&q2>.62)sp=2;
       const low=dv<170&&pz>vp.z?.62:1,H=(sp===0?13.5+q3*8.5:sp===1?9+q3*5:7+q3*5.5)*low;L.push({x:px,z:pz,y:h-.25,h:H,sp,r:X.rnd()*6.28,w:.85+X.rnd()*.4,k:X.rnd(),d});
-      if(d<34)t.addObstacle(px,pz,sp===0?.26+H*.008:.22,H*.6,'tree');}
+      if(d<34&&!(has&&t.inRange(o.i,t.tunnel,2)))t.addObstacle(px,pz,sp===0?.26+H*.008:.22,H*.6,'tree');}
   }
   bakeSun(){const t=this.t,g=t.g,n=1024,B=U.uMaskB.value.set(g.x0,g.z0,(g.nx-1)*4,(g.nz-1)*4),cx=B.z/n,cz=B.w/n;const M=new Uint8Array(n*n*4),tr=new Float32Array(n*n),ca=new Float32Array(n*n);
     const T4=new Float32Array(g.nx*g.nz),st=11,sx=SUN.x/Math.hypot(SUN.x,SUN.z),sz=SUN.z/Math.hypot(SUN.x,SUN.z),el=SUN.y/Math.hypot(SUN.x,SUN.z),H=t.H;
@@ -61,7 +63,7 @@ export class World{
       for(const st of[1,2,4]){const p=[],n=[],c=[],I=[],W=Math.floor(nx/st)+1,D=Math.floor(nz/st)+1;
         for(let b=0;b<D;b++)for(let a=0;a<W;a++){const i=cx+a*st,j=cz+b*st,h=t.H[j*g.nx+i],q=nrm(i,j),x=g.x0+i*4,z=g.z0+j*4;p.push(x,h,z);n.push(q.x,q.y,q.z);c.push(...this.gcol(x,z,h));}
         for(let b=0;b<D-1;b++)for(let a=0;a<W-1;a++){if(hole(cx+a*st,cz+b*st))continue;const k=b*W+a;I.push(k,k+W,k+1,k+1,k+W,k+W+1);}
-        const sk=(k)=>{const n0=p.length/3;p.push(p[k*3],p[k*3+1]-(st===1?2.5:9),p[k*3+2]);n.push(n[k*3],n[k*3+1],n[k*3+2]);c.push(c[k*3],c[k*3+1],c[k*3+2]);return n0;};
+        const sk=(k)=>{const n0=p.length/3;p.push(p[k*3],p[k*3+1]-(cx===0||cz===0||cx+C>=g.nx-1||cz+C>=g.nz-1?70:st===1?2.5:9),p[k*3+2]);n.push(n[k*3],n[k*3+1],n[k*3+2]);c.push(c[k*3],c[k*3+1],c[k*3+2]);return n0;};
         const edge=(f,m)=>{let pr=null;for(let e=0;e<m;e++){const k=f(e),s=sk(k);if(pr)I.push(pr[0],pr[1],k,k,pr[1],s,pr[0],k,pr[1],k,s,pr[1]);pr=[k,s];}};edge(e=>e,W);edge(e=>(D-1)*W+e,W);edge(e=>e*W,D);edge(e=>e*W+W-1,D);
         const G=new T.BufferGeometry();G.setAttribute('position',new T.Float32BufferAttribute(p,3));G.setAttribute('normal',new T.Float32BufferAttribute(n,3));G.setAttribute('color',new T.Float32BufferAttribute(c,3));G.setIndex(I);G.computeBoundingSphere();const m=this.add(new T.Mesh(G,mat),false);m.visible=st===4;lods.push(m);}
       this.chunks.push({x:g.x0+(cx+nx/2)*4,z:g.z0+(cz+nz/2)*4,lods});}
@@ -69,7 +71,8 @@ export class World{
     const ax=[],az=[];for(let v=-3600;v<=3700;v+=(v>-1100&&v<1500?40:130))ax.push(v);const gx0=g.x0,gx1=g.x0+(g.nx-1)*4,gz0=g.z0,gz1=g.z0+(g.nz-1)*4;const ins=(A,a,b)=>[...A.filter(v=>v<a-8||v>b+8||(v>a+8&&v<b-8)),a,b].sort((p,q)=>p-q);const xs=ins(ax,gx0,gx1),zs=ins(ax,gz0,gz1);
     const p=[],c=[],I=[];for(const z of zs)for(const x of xs){const inside=x>=gx0&&x<=gx1&&z>=gz0&&z<=gz1;p.push(x,inside?t.terrain(clamp(x,gx0+.01,gx1-.01),clamp(z,gz0+.01,gz1-.01)):t.natural(x,z,false,null),z);c.push(...this.gcol(x,z,0));}
     const W=xs.length;for(let j=0;j<zs.length-1;j++)for(let i=0;i<W-1;i++){if(xs[i]>=gx0&&xs[i+1]<=gx1&&zs[j]>=gz0&&zs[j+1]<=gz1)continue;const k=j*W+i;I.push(k,k+W,k+1,k+1,k+W,k+W+1);}
-    const G=new T.BufferGeometry();G.setAttribute('position',new T.Float32BufferAttribute(p,3));G.setAttribute('color',new T.Float32BufferAttribute(c,3));G.setIndex(I);G.computeVertexNormals();this.add(new T.Mesh(G,mat),false,false);
+    {const low=k=>{const n=p.length/3;p.push(p[k*3],p[k*3+1]-90,p[k*3+2]);c.push(c[k*3],c[k*3+1],c[k*3+2]);return n;},run=L=>{let q=null;for(const k of L){const b=low(k);if(q)I.push(q[0],q[1],k,k,q[1],b,q[0],k,q[1],k,b,q[1]);q=[k,b];}},ix=[xs.indexOf(gx0),xs.indexOf(gx1)],iz=[zs.indexOf(gz0),zs.indexOf(gz1)],rg=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i);for(const j of iz)run(rg(...ix).map(i=>j*W+i));for(const i of ix)run(rg(...iz).map(j=>j*W+i));}
+    const G=new T.BufferGeometry();G.setAttribute('position',new T.Float32BufferAttribute(p,3));G.setAttribute('color',new T.Float32BufferAttribute(c,3));G.setIndex(I);normals(G);this.add(new T.Mesh(G,mat),false,false);
     // Alpine skyline
     const R=new Geo(),N=320,K=15;const rg=(x,z)=>{let a=.55,v=0,w=1;for(let o=0;o<5;o++){const n=1-Math.abs(noise(x,z))*1.7,q=Math.max(0,n)*Math.max(0,n)*w;v+=a*q;w=Math.min(1,q*1.5);x=x*2.1+7.3;z=z*2.1-3.1;a*=.5;}return v;};
     for(let r=0;r<K;r++)for(let k=0;k<=N;k++){const a=(k%N)/N*Math.PI*2,q=4200+r*370,x=Math.cos(a)*q,z=Math.sin(a)*q,f=r/(K-1),env=sm(0,.62,f)*(1-sm(.86,1,f)*.5);R.v(x,-120+env*(330+1500*rg(x/2500+2,z/2500)*(.75+.5*noise(x/5200,z/5200+4))),z,0,0,[1,1,1]);}
@@ -105,7 +108,7 @@ export class World{
     for(let c=0;c<N;c+=chunk){const g=new Geo();for(const sd of[-1,1]){let prev=null;for(let e=0;e<=chunk&&c+e<=N;e++){const i=(c+e)%N,off=(sd>0?t.OR:t.OL)[i],br=t.inRange(i,t.bridge,0),tu=t.inRange(i,t.tunnel,0),W=(sd>0?t.WR:t.WL)[i];
           const vp=sd>0&&t.inRange(i,t.viewpoint),ls=br||tu?[3.85,4.3,off,off+.3,off+.3,off+.3,off+.3,off+.3]:[3.85,Math.min(4.6,off),off,off+.28,off+.40+W*.05,off+2.2,off+5.5,off+10.2],row=[];
           ls.forEach((l,k)=>{const x=t.X[i]-t.TZ[i]*l*sd,z=t.Z[i]+t.TX[i]*l*sd;let y=t.Y[i]+t.BANK[i]*Math.min(l,off)*sd-(k===0?.045:.03);if(k>3&&!br&&!tu){const o={};const u=sm(off+.3,off+10,l);y=mix(y+W,Math.max(t.terrain(x,z)+.04,y-3),u);}
-            const n=.75+.6*(noise(x*.7,z*.7)+.3);const col=vp&&k<4?[.105,.104,.101]:br||tu?[.10,.098,.092]:k<2?[.165*n,.150*n,.120*n]:k<4?(W?[.14*n,.13*n,.11*n]:[.13*n,.135*n,.06*n]):this.gcol(x,z,y);row.push(g.v(x,y,z,0,0,col));});
+            const n=.75+.6*(noise(x*.7,z*.7)+.3);const col=vp&&k<4?[.105,.104,.101]:br||tu?[.17,.168,.16]:k<2?[.165*n,.150*n,.120*n]:k<4?(W?[.14*n,.13*n,.11*n]:[.13*n,.135*n,.06*n]):this.gcol(x,z,y);row.push(g.v(x,y,z,0,0,col));});
           if(prev)for(let k=0;k<ls.length-1;k++)sd>0?g.q(prev[k],prev[k+1],row[k+1],row[k]):g.q(prev[k+1],prev[k],row[k],row[k+1]);prev=row;}}
       this.aprons.push(this.add(new T.Mesh(g.build(),mat),false));}
   }
@@ -123,7 +126,7 @@ export class World{
       this.strip(BAR.concrete,sd,(run,O)=>this.extrude(wall,run,O,sd,[[0,-.2,0],[.0,.62,.35],[.04,.68,.4],[.34,.68,.5],[.38,.62,.55],[.38,-.6,1]],[1,1,1],1/6));
       this.strip(BAR.none,sd,(run,O)=>run.forEach((i,k)=>{if(k%13===6){const p=this.P(i,sd*4.75,0);delin.push([i,sd,4.75,0,1]);}}));
     }
-    this.steel=patch(new T.MeshStandardMaterial({vertexColors:true,metalness:.55,roughness:.46,side:T.DoubleSide}),{key:'steel'});this.stone=patch(new T.MeshLambertMaterial({map:this.tex.wall,vertexColors:true}),{key:'stone'});this.plain=patch(new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),{key:'plain'});
+    this.steel=patch(new T.MeshStandardMaterial({vertexColors:true,metalness:.55,roughness:.46,side:T.DoubleSide}),{key:'steel'});this.stone=patch(new T.MeshLambertMaterial({map:this.tex.wall,vertexColors:true,side:T.DoubleSide}),{key:'stone',map:'bakedAO=max(bakedAO,.62);diffuseColor.rgb*=1.5;'});this.plain=patch(new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),{key:'plain'});
     this.add(new T.Mesh(rail.build(),this.steel),true);this.add(new T.Mesh(wall.build(),this.stone),true);this.add(new T.Mesh(conc.build(),this.plain),false);
     const pg=new T.BoxGeometry(.11,.92,.07);const pm=new T.InstancedMesh(pg,new T.MeshStandardMaterial({color:0x8d8f8c,metalness:.4,roughness:.55}),posts.length);patch(pm.material,{key:'post'});const M=new T.Matrix4();posts.forEach((p,i)=>{M.makeRotationY(p[3]);M.setPosition(p[0],p[1],p[2]);pm.setMatrixAt(i,M);});this.add(pm,true);pm.computeBoundingSphere();
     // reflector posts; free-standing ones can be knocked over
@@ -133,7 +136,7 @@ export class World{
   }
   resetPosts(){for(const o of this.t.obstacles)if(o.kind==='post'&&o.down){o.down=false;this.delin.setMatrixAt(o.ref,o.m);}this.falling.length=0;this.delin.instanceMatrix.needsUpdate=true;}
   tunnel(){const t=this.t,[a,b]=t.tunnel,g=new Geo({aL:1}),lamp=new Geo();let pr=null;const off=HALF+.95+.05;
-    const prof=[[-off,-.1],[-off,.9],[-off,2.7]];for(let k=1;k<12;k++){const q=Math.PI*(1-k/12);prof.push([Math.cos(q)*off,2.7+Math.sin(q)*3.1]);}prof.push([off,2.7],[off,.9],[off,-.1]);
+    const prof=[[-3.88,-.02],[-off,-.02],[-off,.9],[-off,2.7]];for(let k=1;k<12;k++){const q=Math.PI*(1-k/12);prof.push([Math.cos(q)*off,2.7+Math.sin(q)*3.1]);}prof.push([off,2.7],[off,.9],[off,-.02],[3.88,-.02]);
     for(let i=a-1;i<=b+1;i++){const s=(i-a)*t.ds,row=prof.map(([l,h],q)=>{const y=h/6;return g.v(...this.P(i,l,h),s/6,q*.33,h<1?[.30,.295,.28]:[.52,.505,.47],{aL:[s]});});if(pr)for(let q=0;q<prof.length-1;q++)g.q(pr[q],pr[q+1],row[q+1],row[q]);pr=row;}
     this.tunMat=patch(new T.MeshLambertMaterial({map:this.tex.wall,vertexColors:true,side:T.DoubleSide}),{key:'tun',nomask:true,vpars:'attribute float aL;varying float vL;\n',vert:'vL=aL;',fpars:'varying float vL;\n',map:'bakedSun=0.;bakedAO=.12;',out:`float en=min(vL,${((b-a)*t.ds).toFixed(1)}-vL);float dl=exp(-max(en,0.)/9.)*.75;outgoingLight=diffuseColor.rgb*(vec3(1.,.80,.55)*(.55+1.9*pow(.5+.5*cos(vL*6.28318/14.),4.)*smoothstep(2.,5.,vWP.y-60.+20.))+vec3(.75,.85,1.)*dl);`});
     this.add(new T.Mesh(g.build(),this.tunMat),false,false);
@@ -145,7 +148,7 @@ export class World{
       let p0=null;arc.forEach(([l,h],k)=>{const A=f.v(...at(l,h,.3),l/6,h/6),B=f.v(...at(...outer[k],.3),outer[k][0]/6,outer[k][1]/6),C2=f.v(...at(l,h,-1.6),l/6+.2,h/6);if(p0){f.i.push(...(dir<0?[p0[0],A,p0[1],A,B,p0[1],p0[0],p0[2],A,A,p0[2],C2]:[p0[0],p0[1],A,A,p0[1],B,p0[0],A,p0[2],A,C2,p0[2]]));}p0=[A,B,C2];});
       const T0=[[-W,H],[W,H]].map(([l,h])=>[f.v(...at(l,h,.55),l/6,0),f.v(...at(l,h+.5,.55),l/6,.1),f.v(...at(l,h+.5,-9),l/6,1.6),f.v(...at(l,-3,-9),1.6,l/6),f.v(...at(l,h,.3),0,0)]);f.q(T0[0][0],T0[1][0],T0[1][1],T0[0][1]);f.q(T0[0][1],T0[1][1],T0[1][2],T0[0][2]);
       for(const s of[-1,1]){const k=[at(s*W,-3,.3),at(s*W,H+.5,.3),at(s*W,H+.5,-9),at(s*W,-3,-9)].map((p,j)=>f.v(...p,[0,0,1.5,1.5][j],[0,2,2,0][j]));f.q(...k);}}
-    const pm=patch(new T.MeshLambertMaterial({map:this.tex.wall,vertexColors:true,side:T.DoubleSide}),{key:'portal'});this.add(new T.Mesh(f.build(),pm),true);
+    const pm=patch(new T.MeshLambertMaterial({map:this.tex.wall,vertexColors:true,side:T.DoubleSide}),{key:'portal',map:'bakedAO=max(bakedAO,.7);diffuseColor.rgb*=1.5;'});this.add(new T.Mesh(f.build(),pm),true);
   }
   bridge(){const t=this.t,[a,b]=t.bridge,g=new Geo(),s=new Geo(),run=[];for(let i=a;i<=b;i++)run.push(i);const red=[.42,.030,.022],con=[.36,.35,.33];
     for(const sd of[-1,1]){const O=sd>0?t.OR:t.OL;this.extrude(s,run,O,sd,[[.0,-.05],[.0,.22],[.32,.22],[.32,-1.1],[-1.0,-1.35],[-1.2,-2.6],[-1.6,-2.6]],con);
@@ -211,6 +214,7 @@ export class World{
     const lan=(i,lat)=>{const f=frame(i,lat),c=[.30,.30,.28],p=f.at(0,0,0),y=t.groundY(p[0],p[2]);for(const[h,w,q]of[[.12,.62,.24],[.62,.22,.8],[1.08,.46,.14],[1.55,.72,.14],[1.70,.34,.18]])st.box(p[0],y+h,p[2],w,q,w,c,f.yaw);st.box(p[0],y+1.32,p[2],.32,.34,.32,[2.6,1.7,.7],f.yaw);t.addObstacle(p[0],p[2],.3,1.8,'stone');};for(const[i,l]of[[s0+7,-HALF-6.6],[s0+11,-HALF-6.6],[t.near(-396,34),7.6],[t.near(-397,56),7.6]])lan(i,l);
     // vending machines and bench at the lay-by
     {const f=frame(s0-6,-HALF-9,Math.PI/2);[[0,[.55,.02,.03]],[1.15,[.78,.78,.80]],[2.3,[.03,.15,.42]]].forEach(([x,c])=>{let p=f.at(x,1.0,0);g.box(p[0],p[1],p[2],1.05,1.9,.75,c,f.yaw);p=f.at(x,1.25,.39);g.box(p[0],p[1],p[2],.86,1.0,.02,[1.5,1.55,1.6],f.yaw);});}
+    {const w=[.60,.60,.58];for(let i=t.viewpoint[0]+5;i<t.viewpoint[1]-3;i+=2){const j=(i+t.N)%t.N,o=t.OR[j];if(!(o>9.5))continue;const A=this.P(j,o-.7,0),B=this.P(j,o-5.6,0);A[1]=t.groundY(A[0],A[2])+.012;B[1]=t.groundY(B[0],B[2])+.012;const x=t.TX[j]*.055,z=t.TZ[j]*.055,k=[[A[0]-x,A[1],A[2]-z],[A[0]+x,A[1],A[2]+z],[B[0]+x,B[1],B[2]+z],[B[0]-x,B[1],B[2]-z]].map(p=>g.v(...p,0,0,w));g.q(...k);}}
     // start gantry
     {const f=frame(s0,0);for(const s of[-1,1])g.cyl(f.at(s*(HALF+1.55),-.3,0),f.at(s*(HALF+1.55),5.6,0),.13,.11,10,[.045,.045,.05]);const p=f.at(0,5.35,0);g.box(p[0],p[1],p[2],HALF*2+3.6,.62,.16,[.045,.045,.05],f.yaw);const q=f.at(0,4.98,0);g.box(q[0],q[1],q[2],HALF*2+3.4,.06,.18,[1.6,.05,.06],f.yaw);}
     // signs

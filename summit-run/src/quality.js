@@ -1,0 +1,9 @@
+// Graphics tiers and the adaptive controller: resolution moves first, then the tier.
+export const TIERS={low:{cap:1,ms:0,shadow:0,R:0,bloom:false,rays:0,near:34,grass:32,trees:.5,lod:1,t0:80,t1:240,fx:.45,aniso:2},medium:{cap:1.25,ms:2,shadow:1024,R:38,bloom:true,rays:0,near:56,grass:58,trees:.8,lod:0,t0:140,t1:360,fx:.7,aniso:4},high:{cap:1.5,ms:4,shadow:2048,R:52,bloom:true,rays:1,near:80,grass:92,trees:1,lod:0,t0:220,t1:520,fx:1,aniso:8},ultra:{cap:2,ms:4,shadow:4096,R:70,bloom:true,rays:1,near:100,grass:130,trees:1,lod:0,t0:320,t1:760,fx:1.2,aniso:16}};
+const ORDER=['low','medium','high','ultra'];
+export function guess(r){let g='';try{const c=r.getContext(),e=c.getExtension('WEBGL_debug_renderer_info');g=e?c.getParameter(e.UNMASKED_RENDERER_WEBGL):'';}catch{}const touch=matchMedia('(pointer:coarse)').matches,c=navigator.hardwareConcurrency||4;if(/swiftshader|llvmpipe|software|basic render/i.test(g))return['low',g];if(touch)return[c>=6?'medium':'low',g];if(/Intel.*(HD|UHD) Graphics/i.test(g))return['medium',g];return['high',g];}
+export class Auto{constructor(tier,apply,touch){this.t=ORDER.indexOf(tier);this.scale=1;this.apply=apply;this.ms=16;this.acc=0;this.n=0;this.cool=3;this.top=touch?1:3;this.good=0;this.fail=9;}
+  get tier(){return ORDER[this.t];}
+  frame(dt){if(dt>.25)return;this.acc+=dt;this.n++;if(this.acc<1.2)return;const ms=this.acc/this.n*1000;this.acc=this.n=0;this.ms=ms;if(--this.cool>0)return;
+    if(ms>19.5){this.good=0;if(this.scale>.66){this.scale=Math.max(.65,this.scale*Math.max(.8,17/ms));}else if(this.t>0){this.fail=this.t;this.t--;this.scale=.85;}else return;this.cool=3;this.apply();}
+    else if(ms<17.4&&++this.good>7){this.good=0;if(this.scale<1)this.scale=Math.min(1,this.scale+.1);else if(this.t<this.top&&this.t+1<this.fail){this.t++;this.scale=.8;}else return;this.cool=3;this.apply();}}}
