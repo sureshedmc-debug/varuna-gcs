@@ -99,12 +99,12 @@ def join(name,obs):
 # ---------------------------------------------------------------- BODY: half, on-surface stations
 # Y, centre z, z@.33, valley z@.55, crest(x,z), shoulder(x,z), widest(x,z), low(x,z), sill(x,z)
 ST=[
-(2.262,.350,.350,.348,(.60,.343),(.72,.325),(.79,.285),(.795,.205),(.76,.145)),
-(2.240,.470,.469,.466,(.62,.456),(.75,.425),(.835,.345),(.84,.215),(.80,.130)),
-(2.165,.566,.566,.567,(.64,.568),(.782,.532),(.876,.410),(.872,.235),(.83,.122)),
-(1.990,.634,.636,.643,(.655,.668),(.808,.622),(.905,.470),(.895,.255),(.855,.118)),
-(1.720,.696,.699,.713,(.675,.766),(.836,.708),(.930,.525),(.912,.275),(.872,.118)),
-(1.380,.760,.765,.778,(.695,.835),(.852,.775),(.941,.585),(.922,.300),(.880,.118)),
+(2.262,.395,.395,.392,(.60,.384),(.72,.360),(.80,.305),(.815,.210),(.78,.145)),
+(2.246,.505,.505,.503,(.62,.494),(.752,.462),(.846,.372),(.856,.220),(.815,.130)),
+(2.180,.592,.593,.598,(.645,.606),(.786,.574),(.886,.440),(.884,.240),(.842,.122)),
+(2.010,.655,.659,.676,(.665,.720),(.815,.676),(.914,.500),(.904,.258),(.862,.118)),
+(1.740,.712,.717,.744,(.685,.806),(.842,.752),(.936,.548),(.918,.278),(.875,.118)),
+(1.390,.770,.776,.800,(.702,.858),(.857,.796),(.945,.596),(.926,.300),(.881,.118)),
 (1.000,.832,.834,.836,(.712,.860),(.853,.793),(.936,.605),(.912,.320),(.872,.118)),
 (.620,.905,.900,.880,(.722,.870),(.838,.800),(.908,.622),(.888,.340),(.862,.118)),
 (.100,.925,.920,.900,(.732,.880),(.830,.808),(.886,.636),(.870,.340),(.860,.118)),
@@ -117,7 +117,7 @@ ST=[
 (-2.290,.745,.744,.738,(.625,.718),(.745,.652),(.835,.545),(.832,.425),(.800,.325)),
 ]
 def wrap(Y,x):
-    f=max(0,min(1,(Y-1.25)/1.0));r=max(0,min(1,(-1.45-Y)/.85));return Y-.40*f*f*(abs(x)/.84)**2.7+.24*r*r*(abs(x)/.84)**2.8
+    f=max(0,min(1,(Y-1.25)/1.0));r=max(0,min(1,(-1.45-Y)/.85));return Y-.345*f*f*(abs(x)/.84)**3.1+.24*r*r*(abs(x)/.84)**2.8
 P=[]
 for s in ST:
     Y=s[0];ln=[(0,s[1]),(.33,s[2]),(.55,s[3])]+list(s[4:])
@@ -220,11 +220,11 @@ SCOOP=[(-.62,.735),(-.735,.745),(-.775,.60),(-.70,.52),(-.63,.60)]
 sk.cut('side',poly(SCOOP,.012),limit=wide,depth=.06)
 DOOR=[(.545,.86),(.56,.60),(.53,.30),(.46,.205),(-.36,.205),(-.47,.31),(-.52,.55),(-.50,.86),(-.49,.95),(.52,.95)]
 door=sk.cut('side',poly(DOOR,.01),keep=True,limit=lambda v:v.co.x>.70,depth=.03)
-HX,HZ,HA,HB=.668,.638,.122,.130
+HX,HZ,HA,HB=.690,.690,.112,.122
 HL=lambda a,b:(math.hypot((a-HX)/HA,(b-HZ)/HB)-1)*.115
 sk.cut('front',HL,limit=lambda v:v.co.y>1.45 and v.co.x>.4,depth=.02)
-sk.cut('front',poly([(-.1,.400),(.41,.400),(.490,.355),(.44,.175),(-.1,.175)],.012),limit=lambda v:v.co.y>1.9 and v.co.x<.6,depth=.06)
-sk.cut('front',poly([(.565,.365),(.755,.345),(.80,.27),(.775,.175),(.52,.175)],.012),limit=lambda v:v.co.y>1.5 and v.co.x>.45,depth=.06)
+sk.cut('front',poly([(-.1,.430),(.43,.430),(.515,.375),(.46,.175),(-.1,.175)],.012),limit=lambda v:v.co.y>1.9 and v.co.x<.6,depth=.06)
+sk.cut('front',poly([(.590,.400),(.775,.375),(.82,.28),(.795,.175),(.545,.175)],.012),limit=lambda v:v.co.y>1.5 and v.co.x>.45,depth=.06)
 sk.cut('top',poly([(.10,1.16),(.38,1.20),(.42,1.50),(.13,1.56)],.02),limit=lambda v:v.co.z>.6,depth=.05)
 sk.cut('rear',poly([(-.1,.345),(.70,.345),(.76,.46),(.70,.50),(-.1,.50)],.01),limit=lambda v:v.co.y<-1.9 and v.co.x<.8,depth=.04)
 # centre of the skin under the glasshouse is open so the cabin is visible
@@ -344,11 +344,18 @@ buck=[];cx=Vector((HX,1.72,HZ))
 for r,d in((1.0,.006),(.93,.05),(.5,.085),(0.001,.09)):
     for k in range(32):
         a=2*math.pi*k/32;q=front(HX+HA*r*math.cos(a),HZ+HB*r*math.sin(a))[0];buck.append((q.x,q.y-d,q.z))
-F=[(j*32+i,j*32+(i+1)%32,(j+1)*32+(i+1)%32,(j+1)*32+i) for j in range(3) for i in range(32)];b=new_obj('bucket',buck,F,'black');orient_to(b,(0,1,0));R.append(b)
-for dx,dz in((-.045,.040),(.045,.040),(-.045,-.040),(.045,-.040)):
-    q=front(HX+dx,HZ+dz)[0];o=lathe('proj',[(0,.001),(-.004,.014),(-.018,.022),(-.03,.026)],'ledw',16);o.data.transform(Matrix.Translation((q.x,q.y-.028,q.z))@Matrix.Rotation(math.pi/2,4,'Z'));R.append(o)
-    R.append(tube('ring',[(q.x+.028*math.cos(k*math.pi/8),q.y-.034,q.z+.028*math.sin(k*math.pi/8)) for k in range(17)],.0035,'chrome',6,1))
-R.append(patch('front',lambda s,t:(.545+.235*s,.415+.016*t-.035*s*s),18,4,.004,'ledw','drl'))
+F=[(j*32+i,j*32+(i+1)%32,(j+1)*32+(i+1)%32,(j+1)*32+i) for j in range(3) for i in range(32)];b=new_obj('bucket',buck,F,'frit');orient_to(b,(0,1,0));R.append(b)
+for r0,r1,d0,d1,m_ in((.985,.90,.006,.012,'chrome'),(.90,.84,.012,.030,'black')): # bezel and inner step
+    V=[]
+    for r,d in((r0,d0),(r1,d1)):
+        for k in range(48):
+            a=2*math.pi*k/48;q=front(HX+HA*r*math.cos(a),HZ+HB*r*math.sin(a))[0];V.append((q.x,q.y-d,q.z))
+    b=new_obj('bezel',V,[(i,(i+1)%48,48+(i+1)%48,48+i) for i in range(48)],m_);orient_to(b,(0,1,0));R.append(b)
+for dx,dz in((-.040,.046),(.042,.044),(-.040,-.040),(.042,-.042)):
+    q=front(HX+dx,HZ+dz)[0];M_=Matrix.Translation((q.x,q.y-.040,q.z))@Matrix.Rotation(math.pi/2,4,'Z')
+    for nm,prof,mt in(('cup',[(.016,.036),(.004,.033),(-.012,.026)],'chrome'),('ringl',[(.012,.0335),(.015,.031),(.012,.0285)],'ledw'),('proj',[(.012,.001),(.010,.010),(.004,.018),(-.006,.023),(-.014,.025)],'frit')):
+        o=lathe(nm,prof,mt,24);o.data.transform(M_);orient_to(o,(0,1,0)) if nm!='proj' else None;R.append(o)
+R.append(patch('front',lambda s,t:(.560+.235*s,.455+.013*t-.030*s*s),18,4,.004,'ledw','drl'))
 R.append(patch('rear',lambda s,t:(.80*s,.690+.013*t),40,4,.006,'ledr','tail'))
 R.append(patch('rear',lambda s,t:(.60+.215*s,.668+.013*t),20,4,.004,'ledr','tail2'))
 R.append(patch('rear',lambda s,t:(.832*s,.655+.056*t),40,8,.0015,'frit','tailband'))
@@ -376,11 +383,14 @@ for k in range(5): R.append(patch('top',lambda s,t,k=k:(.36*s,-1.42-k*.075-.036*
 R.append(tube('duck',[(0,-2.075,.892),(.30,-2.07,.890),(.55,-2.03,.876),(.70,-1.94,.852),(.79,-1.80,.815)],.016,'carbon',8,5,[.017,.016,.009]))
 for dx in(.0,): R.append(box('plate',(0.0,-2.300,.56),(.26,.012,.10),'black',.003))
 R.append(box('rearback',(.34,-2.16,.425),(.70,.02,.18),'mesh',0))
-for x in(.17,.36,.55): R.append(box('strake',(x,-2.12,.215),(.010,.36,.11),'carbon',.002,(-.12,0,0)))
-R.append(plate('diffuser',[(0,-1.80),(.72,-1.80),(.74,-2.10),(.66,-2.31),(0,-2.33)],.235,.014,'carbon'))
-ex=lathe('exh',[(-.02,.050),(0,.053),(.0,.047),(-.16,.045),(-.16,.0)],'chrome',28);ex.data.transform(Matrix.Translation((.085,-2.345,.345))@Matrix.Rotation(-math.pi/2,4,'Z'));R.append(ex)
+TILT=.262
+for x in(.20,.37,.54,.70): R.append(box('strake',(x,-2.13,.215),(.010,.46,.105),'carbon',.002,(-TILT,0,0)))
+df=plate('diffuser',[(0,-1.80),(.74,-1.80),(.78,-2.10),(.73,-2.36),(0,-2.40)],0,.016,'carbon');df.data.transform(Matrix.Translation((0,-1.80,.165))@Matrix.Rotation(-TILT,4,'X')@Matrix.Translation((0,1.80,0)));R.append(df)
+R.append(box('difback',(.37,-2.17,.33),(.74,.02,.15),'black',0))
+ex=lathe('exh',[(-.10,.058),(-.004,.058),(.004,.055),(.0,.049),(-.16,.046),(-.16,.0)],'chrome',28);ex.data.transform(Matrix.Translation((.088,-2.372,.432))@Matrix.Rotation(-math.pi/2,4,'Z'));R.append(ex)
 # mirrors belong to the doors
 m1=lathe('mir',[(-.075,.0),(-.07,.035),(-.045,.062),(0,.075),(.04,.077),(.055,.072)],'paint',24);m1.data.transform(Matrix.Translation((.965,.44,.945))@Matrix.Rotation(-math.pi/2,4,'Z')@Matrix.Diagonal((1.0,1.55,.92,1)))
+orient(m1)
 m2=new_obj('mirg',[(.965+.108*math.cos(a),.386,.945+.062*math.sin(a)) for a in np.linspace(0,2*math.pi,25)[:-1]],[tuple(range(24))],'mirror',False);orient_to(m2,(0,-1,0))
 m3=tube('mirs',[(.80,.42,.885),(.86,.43,.905),(.93,.44,.915)],.012,'carbon',8,4)
 dpanel=patch('side',lambda s,t:(.50-.95*s,.24+.62*t),14,10,-.045,'leather','dcard');dpanel.data.flip_normals()
@@ -429,7 +439,7 @@ sw=[]
 rim=[]
 for k in range(49):
     a=2*math.pi*k/48;r=.178-(.020*max(0,-math.sin(a)-.72)/.28 if math.sin(a)<-.72 else 0);rim.append((r*math.cos(a),0,r*math.sin(a)))
-sw.append(tube('rim',rim,.0155,'alcantara',12,1));sw.append(tube('mark',[(.178*math.cos(a),0,.178*math.sin(a)) for a in np.linspace(1.50,1.64,5)],.0163,'red',12,1))
+sw.append(tube('rim',rim,.0155,'alcantara',12,1))
 sw.append(lathe('hub',[(-.035,.0),(-.034,.045),(-.022,.058),(.03,.060)],'leather',28));sw[-1].data.transform(Matrix.Rotation(math.pi/2,4,'Z'))
 for a,w in((0,.034),(math.pi,.034),(-math.pi/2,.030)):
     for off in((.012,-.012) if a==-math.pi/2 else (0,)):

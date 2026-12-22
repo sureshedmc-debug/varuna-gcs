@@ -33,13 +33,13 @@ Physics 33/33, track 38/38, browser 55/55, sandboxed frame 3/3.
 | 21 | Refresh | Pass | Record and ghost survive |
 | 22 | Resize | Pass | |
 | 23 | Orientation | Pass | Emulated phone |
-| 24 | Memory | Pass | 0 GPU objects left after 25 mode changes; 59 MB heap |
+| 24 | Memory | Pass | 0 GPU objects left after 25 mode changes; 104 MB heap |
 | 25 | Frame rate stability | **Partly** | Physics agrees across frame rates (0.19 m apart after 4 s). FPS not measured: no GPU |
 | 26 | Missing asset | Pass | Message and working retry |
 | 27 | Artifact loading | Pass | Stand-in for the host: sandboxed cross-origin frame, strict policy |
 | 28 | Gamepad | Pass | Simulated pad, no physical one |
 | 29 | Pause and resume | Pass | |
-| 30 | Published version | **Partly** | All 20 hosted files match the tested files by SHA-256. Not played on claude.ai, which needs the owner's sign-in |
+| 30 | Published version | **Partly** | All 47 hosted files match the tested files by SHA-256. Not played on claude.ai, which needs the owner's sign-in |
 
 ## Performance: target and measured
 
@@ -47,27 +47,29 @@ Physics 33/33, track 38/38, browser 55/55, sandboxed frame 3/3.
 |---|---|---|
 | Desktop frame rate | 60 FPS | Not measured |
 | Low-end mobile frame rate | 30 FPS | Not measured |
-| Initial download, compressed | under 8 MB | 2.3 MB |
-| All runtime files, uncompressed | under 25 MB | 4.4 MB |
-| Game logic per frame, High | | 0.4 ms median, 2.8 ms at the 99th percentile |
+| Initial download, compressed | under 8 MB | 4.3 MB |
+| All runtime files, uncompressed | under 25 MB | 6.4 MB |
+| Game logic per frame, High | | 0.3 ms median, 2.6 ms at the 99th percentile |
 | Physics step | | 0.05 ms |
 
 Worst of five sampled places:
 
 | Tier | Draw calls | Triangles |
 |---|---|---|
-| Low | 190 | 314k |
-| Medium | 281 | 813k |
-| High | 279 | 978k |
-| Ultra | 279 | 1,081k |
+| Low | 229 | 403k |
+| Medium | 328 | 905k |
+| High | 328 | 1,254k |
+| Ultra | 327 | 1,410k |
+
+The second graphics version is heavier than the first on every tier: about 11 to 30% more triangles, plus reflections, contact shading and motion blur from Medium or High up. Auto lowers resolution and then the tier if frames run long.
 
 F3 shows live FPS, frame time, draw calls and triangles on your own machine.
 
 ## Known limitations
 
-- **Realism.** Materials and lighting are physically based, but the result is a stylised-realistic browser game, not photoreal. Tree foliage and distant hills look faceted up close.
+- **Realism.** Ground, bark, leaves, plants, boulders and sky come from photographs and scans, but this is still a browser game, not photoreal. Tree crowns are built from flat leaf cards, which shows from close up. The look follows STRADA: Passo Sera, using none of its files, so it is similar and not identical.
 - **Car likeness.** Modelled by hand from published dimensions and features, not from scans or Porsche data. Proportions and details, the front end most of all, are approximate.
-- **Reflections.** The paint reflects a fixed sky plus real tree shade from above, not live surroundings. The interior mirror is a live view from Medium up; the side mirrors are not.
+- **Reflections.** Road and water can only mirror what is on screen; the rest falls back to a small cube map around the car, or to the sky on Low. The interior mirror is a live view from Medium up; the side mirrors are not.
 - **Damage** is visual (dents, scratches, dirt) and does not change handling.
 - **Sound** is synthesised, not recorded from the car.
 - **Tilt steering** is hidden in the Claude version; it is available when self-hosting on a phone.

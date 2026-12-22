@@ -10,7 +10,7 @@ The page loads modules, so serve the folder over HTTP:
 
 For one file that opens by double-click and works offline:
 
-    node tools/single.mjs            # writes dist/summit-run.html (5.6 MB)
+    node tools/single.mjs            # writes dist/summit-run.html (8.5 MB)
 
 ## Controls
 
@@ -35,22 +35,26 @@ For one file that opens by double-click and works offline:
 
 Settings > Quality. Auto picks a tier from the device, lowers resolution first when frames run long, then the tier. `?q=low|medium|high|ultra|auto` overrides it when self-hosting.
 
-| Tier | Max pixel ratio | Antialiasing | Shadow map | Detailed trees | Grass | Bloom | Sun rays |
-|---|---|---|---|---|---|---|---|
-| Low | 1 | none | baked only | 34 m | 32 m | no | no |
-| Medium | 1.25 | 2x | 1024 | 56 m | 58 m | yes | no |
-| High | 1.5 | 4x | 2048 | 80 m | 92 m | yes | yes |
-| Ultra | 2 | 4x | 4096 | 100 m | 130 m | yes | yes |
+| Tier | Max pixel ratio | Antialiasing | Shadow map | Detailed trees | Undergrowth | Live reflections | Contact shading | Motion blur |
+|---|---|---|---|---|---|---|---|---|
+| Low | 1 | none | baked only | 23 m | 38 m | sky only | no | no |
+| Medium | 1.25 | 2x | 1024 | 42 m | 70 m | yes, short range | no | yes |
+| High | 1.5 | 4x | 2048 | 76 m | 125 m | yes | yes | yes |
+| Ultra | 2 | 4x | 4096 | 98 m | 180 m | yes, long range | yes | yes |
+
+Live reflections are screen-space reflections on the road, puddles and lake, plus a small cube map around the car that is redrawn one face at a time for the paint, glass and chrome. "Reduced motion" turns motion blur off.
 
 ## Layout
 
-- `src/vehicle.js` physics (120 Hz), `src/track.js` road, terrain and barriers, `src/world.js` scenery, `src/car.js` car model, `src/main.js` game loop. The rest are named for what they do.
+- `src/vehicle.js` physics (120 Hz), `src/track.js` road, terrain and barriers, `src/world.js` road, terrain and buildings, `src/nature.js` trees, undergrowth and boulders, `src/gfx.js` sky, haze, reflections and final image, `src/car.js` car model, `src/main.js` game loop. The rest are named for what they do.
 - `assets/car.js` the car: quantised, two levels of detail, baked ambient occlusion.
 - `blender/` the scripts that build it. They need the `bpy` Python module:
 
       python blender/build_car.py --out OUT
       python blender/export_car.py --out OUT assets/car.js
 
+- `assets/*.webp` and `assets/rocks.js` scanned materials, plants and boulders. Sources and licences are in `assets/CREDITS.txt`.
+- `tools/assets/` the scripts that made them. They expect the downloads in a `work/` folder: `phget.py` fetches, `plants.py`, `cells.py` and `rocks.py` need `bpy`, `leaf.py`, `ground.py`, `grade.py` and `skypv.py` write the images.
 - `vendor/` Three.js (MIT) and Barlow (OFL), with their licences.
 
 ## Tests
