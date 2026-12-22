@@ -31,7 +31,7 @@ button.hot{background:var(--r)}button.hot:hover{background:#f01c2a}
 #touch .t-gas,#touch .t-brake,#touch .t-hand{position:absolute;background:rgba(11,11,12,.55);font-size:20px;padding:0}
 .t-gas{right:calc(18px + var(--sr));bottom:calc(20px + var(--sb));width:88px;height:150px}.t-brake{right:calc(118px + var(--sr));bottom:calc(20px + var(--sb));width:104px;height:110px}.t-hand{right:calc(118px + var(--sr));bottom:calc(140px + var(--sb));width:104px;height:46px;font-size:16px!important}
 #touch .on{background:var(--r)!important}
-.t-top{position:absolute;top:calc(8px + var(--st));left:50%;transform:translateX(-50%);display:flex;gap:6px}.t-top button{font-size:16px;padding:0 11px;background:rgba(11,11,12,.6)}
+.t-top{position:absolute;top:calc(8px + var(--st));left:50%;transform:translateX(-50%);display:flex;gap:6px}.t-top button{font-size:16px;padding:0 11px;min-width:50px;background:rgba(11,11,12,.6)}
 .touch #dash{right:auto;left:50%;transform:translateX(-50%);bottom:calc(10px + var(--sb));width:190px}.touch .spd b{font-size:62px}.touch #gear{font-size:38px;min-width:38px}.touch #map{width:104px;height:104px;top:calc(6px + var(--st))}.touch #timer b{font-size:30px}.touch #timer span{font-size:16px}.touch .lamps span{font-size:14px}.touch .lamps{gap:7px;justify-content:center}
 #big{position:fixed;left:0;right:0;top:20vh;text-align:center;font:800 130px/1 var(--f);pointer-events:none;text-shadow:0 2px 16px rgba(0,0,0,.5);opacity:0;transition:opacity .25s}#big.on{opacity:1}
 #toast{position:fixed;left:50%;top:calc(74px + var(--st));transform:translateX(-50%);background:var(--k2);padding:8px 16px;border-radius:3px;font-size:20px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:88vw;text-align:center}#toast.on{opacity:1}
