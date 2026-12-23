@@ -1,0 +1,12 @@
+// Checks the page side of the Android app: the files packed in the APK, served from the same address, on an emulated phone.
+// It does not run Android itself. Needs playwright on NODE_PATH, and build.sh to have run.
+import {createRequire} from 'node:module';import fs from 'node:fs';import path from 'node:path';
+const {chromium}=createRequire(process.env.NODE_PATH+'/')('playwright');const D=import.meta.dirname,A=path.join(D,'build/assets/game'),J=fs.readFileSync(path.join(D,'src/com/emberpass/game/Main.java'),'utf8');
+const [photo,back]=[...J.matchAll(/evaluateJavascript\("((?:[^"\\]|\\.)*)"/g)].map(m=>m[1]),H='https://appassets.androidplatform.net',MIME={html:'text/html',js:'text/javascript',css:'text/css',webp:'image/webp',txt:'text/plain'};
+let bad=0;const T=(n,c,d='')=>{if(!c)bad++;console.log(c?'PASS':'FAIL',n,d);},b=await chromium.launch(),c=await b.newContext({viewport:{width:844,height:390},hasTouch:true,isMobile:true}),p=await c.newPage(),errs=[],out=[];p.on('pageerror',e=>errs.push(e.message));
+await c.route('**/*',r=>{const u=new URL(r.request().url()),f=path.join(A,u.pathname);if(u.origin!==H||!fs.existsSync(f)){out.push(u.href);return r.fulfill({status:404,contentType:'text/plain',body:''});}return r.fulfill({contentType:MIME[f.split('.').pop()],body:fs.readFileSync(f)});});
+await p.addInitScript(()=>{window.EmberApp={save:s=>{window.saved=s;}};});await p.goto(H+'/index.html');await p.waitForFunction(()=>window.summit&&!document.getElementById('title').hidden,null,{timeout:80000});T('Loads on a phone screen',true);
+await p.tap('#b-free');await p.waitForFunction(()=>summit.state==='drive');T('Touch controls show',await p.isVisible('.t-gas'));
+T('Back pauses a drive',await p.evaluate(back)===1&&await p.isVisible('#panel'));T('Back again does not pause twice',await p.evaluate(back)===0);
+await p.evaluate(async()=>{const k=document.createElement('canvas');k.width=k.height=30;const q=await new Promise(z=>k.toBlob(z));document.getElementById('shot').hidden=false;document.querySelector('#shot img').src=URL.createObjectURL(q);});await p.evaluate(photo);await p.waitForFunction(()=>window.saved);T('Long press sends a PNG to the app',Buffer.from(await p.evaluate(()=>saved),'base64').subarray(1,4).toString()==='PNG');
+T('Nothing else is requested',!out.filter(u=>!u.endsWith('favicon.ico')).length,out.join(' '));T('No page errors',!errs.length,errs.join('|'));await b.close();process.exit(bad?1:0);

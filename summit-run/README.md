@@ -51,6 +51,15 @@ Live reflections are screen-space reflections on the road, puddles and lake, plu
 - Run times come from the player's browser. The server rejects impossible ones, but it cannot prove that a run is real.
 - To test the service: `cd backend && npm ci && TEST_DATABASE_URL=postgres://... npm test`, with an empty throwaway database.
 
+## Apps
+
+Both apps wrap the same game files without changing them, and work offline.
+
+- **Windows** (`desktop/`, Electron): `npm install`, then `npm run build` writes `release/EmberPass-Setup-<version>.exe`. Needs `makensis` (NSIS 3). It installs for the current user, without administrator rights. F11 or Alt+Enter switches full screen. `node test.mjs` checks the app.
+- **Android 10 or newer** (`phone/`): `KEYSTORE=<key> ./build.sh` writes `release/EmberPass-<version>.apk`. `node test.mjs` checks the page side only, not Android itself.
+- The signing key is not in the repository. Updates to the Android app must be signed with the same key.
+- Do not attach these files to this repository's latest release: the VARUNA site takes its downloads from there.
+
 ## Layout
 
 - `src/vehicle.js` physics (120 Hz), `src/track.js` road, terrain and barriers, `src/world.js` road, terrain and buildings, `src/nature.js` trees, undergrowth and boulders, `src/gfx.js` sky, haze, reflections and final image, `src/car.js` car model, `src/main.js` game loop. The rest are named for what they do.

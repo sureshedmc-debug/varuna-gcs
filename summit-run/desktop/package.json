@@ -1,0 +1,17 @@
+{
+  "name": "ember-pass",
+  "productName": "Ember Pass",
+  "version": "1.0.0",
+  "description": "Ember Pass, a mountain driving game",
+  "author": "Ember Pass",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "^19.0.0",
+    "electron": "45.8.2"
+  }
+}

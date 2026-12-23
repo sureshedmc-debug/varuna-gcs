@@ -1,0 +1,19 @@
+// Runs the packed app folder (build/app) in Electron. Needs playwright on NODE_PATH and a display (xvfb-run on a server).
+import {createRequire} from 'node:module';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import crypto from 'node:crypto';
+const {_electron}=createRequire(process.env.NODE_PATH+'/')('playwright');const D=import.meta.dirname,A=path.join(D,'build/app'),U=fs.mkdtempSync(path.join(process.env.TMPDIR||os.tmpdir(),'ember-'));
+let bad=0;const T=(n,c,d='')=>{if(!c)bad++;console.log(c?'PASS':'FAIL',n,d);};
+const files=d=>fs.readdirSync(d,{recursive:true,withFileTypes:true}).filter(e=>e.isFile()).map(e=>path.relative(d,path.join(e.parentPath,e.name))).sort(),sha=f=>crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+const F=files(path.join(A,'game'));T('Game files are identical to the web version',F.length>40&&F.every(f=>sha(path.join(A,'game',f))===sha(path.join(D,'..',f))),F.length+' files');
+const start=async()=>{const a=await _electron.launch({executablePath:path.join(D,'node_modules/electron/dist/electron'),args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--user-data-dir='+U,A],timeout:40000});const p=await a.firstWindow();p.errs=[];p.out=[];p.on('pageerror',e=>p.errs.push(e.message));p.on('request',r=>{if(!/^(app|blob|data):/.test(r.url()))p.out.push(r.url());});await p.waitForFunction(()=>window.summit&&!document.getElementById('title').hidden,null,{timeout:80000});return[a,p];};
+let [a,p]=await start();T('Title screen opens',true,await p.title());
+T('Page has no access to the computer',await p.evaluate(()=>typeof require==='undefined'&&typeof process==='undefined'));
+T('Files outside the game are refused',await p.evaluate(async()=>{const r=await Promise.all(['/../main.cjs','/%2e%2e/main.cjs','/%2e%2e%2fmain.cjs','/..%5cmain.cjs'].map(u=>fetch(u).then(x=>x.status)));return r.every(s=>s>=400);}));
+await p.evaluate(()=>localStorage.setItem('summit.best.trial',JSON.stringify({t:131.5,splits:[1]})));
+await p.click('#b-free');await p.keyboard.down('w');await p.waitForFunction(()=>+document.getElementById('spd').textContent>8,null,{timeout:40000});await p.keyboard.up('w');T('Drives with the keyboard',true,await p.textContent('#spd')+' km/h');
+const full=()=>a.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isFullScreen());await a.evaluate(({BrowserWindow})=>{const c=BrowserWindow.getAllWindows()[0].webContents;c.sendInputEvent({type:'keyDown',keyCode:'F11'});c.sendInputEvent({type:'keyUp',keyCode:'F11'});});await p.waitForTimeout(1500);T('F11 switches to full screen',await full());
+const png=path.join(U,'photo.png');await a.evaluate(({session},f)=>{session.defaultSession.prependListener('will-download',(e,d)=>{d.setSavePath(f);d.once('done',(x,s)=>{globalThis.saved=s;});});},png);
+const src=await p.evaluate(async()=>{const c=document.createElement('canvas');c.width=c.height=40;c.getContext('2d').fillRect(0,0,9,9);const b=await new Promise(q=>c.toBlob(q));const s=document.getElementById('shot');s.hidden=false;return s.firstElementChild.src=URL.createObjectURL(b);});
+await a.evaluate(({BrowserWindow},u)=>BrowserWindow.getAllWindows()[0].webContents.downloadURL(u),src);for(let i=0;i<20&&!fs.existsSync(png);i++)await p.waitForTimeout(200);T('Photos save as PNG files',fs.existsSync(png)&&fs.readFileSync(png).subarray(1,4).toString()==='PNG');
+T('Nothing is requested from the internet',!p.out.length,p.out.join(' '));T('No page errors',!p.errs.length,p.errs.join('|'));await a.close();
+[a,p]=await start();T('Records survive closing the app',await p.evaluate(()=>JSON.parse(localStorage.getItem('summit.best.trial')).t===131.5));await a.close();
+fs.rmSync(U,{recursive:true,force:true});console.log(bad?bad+' failed':'all passed');process.exit(bad?1:0);
