@@ -1,0 +1,22 @@
+# Render Blueprint for the Ember Pass leaderboard. Separate from the VARUNA blueprint at the repository root.
+# When creating the Blueprint, set its path to summit-run/backend/render.yaml.
+services:
+  - type: web
+    name: ember-pass-api
+    runtime: node
+    plan: free
+    branch: claude/loving-tesla-t7m7fa
+    rootDir: summit-run/backend
+    buildCommand: npm ci
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: ALLOWED_ORIGINS
+        value: https://ember-pass-beta.vercel.app
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ember-pass-db
+          property: connectionString
+databases:
+  - name: ember-pass-db
+    plan: free

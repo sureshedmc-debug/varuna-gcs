@@ -44,6 +44,13 @@ Settings > Quality. Auto picks a tier from the device, lowers resolution first w
 
 Live reflections are screen-space reflections on the road, puddles and lake, plus a small cube map around the car that is redrawn one face at a time for the paint, glass and chrome. "Reduced motion" turns motion blur off.
 
+## Hosting
+
+- **Site:** Vercel project `ember-pass`, https://ember-pass-beta.vercel.app. It is separate from the VARUNA project. Settings are in `vercel.json`; only the game files are served. The project is not linked to Git, so a push does not update it.
+- **Online times:** `backend/` is a small Node and Postgres service for Render, with its own Blueprint in `backend/render.yaml`. It is **not deployed yet**. The game hides everything online until `API` in `src/online.js` is set to its address.
+- Run times come from the player's browser. The server rejects impossible ones, but it cannot prove that a run is real.
+- To test the service: `cd backend && npm ci && TEST_DATABASE_URL=postgres://... npm test`, with an empty throwaway database.
+
 ## Layout
 
 - `src/vehicle.js` physics (120 Hz), `src/track.js` road, terrain and barriers, `src/world.js` road, terrain and buildings, `src/nature.js` trees, undergrowth and boulders, `src/gfx.js` sky, haze, reflections and final image, `src/car.js` car model, `src/main.js` game loop. The rest are named for what they do.
